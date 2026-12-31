@@ -2,7 +2,7 @@
 
 ## Tools
 
-The build needs CMake 3.25 or later, Make, and these Ada tools:
+The build needs CMake 3.25 or later, Make, a C compiler for the tests, and these Ada tools:
 
 | Tool | Version |
 |---|---|
@@ -52,7 +52,7 @@ these 45. [problem.md](problem.md) describes the layout of the file. The tool `r
 
 ## Rules for the library code
 
-- All code in `src/` is in SPARK.
+- All code in `src/` is in SPARK. The code in `c_api/` is not, because it uses addresses from C programs.
 - The library does not use the heap, global state, exceptions, or the Ada run-time library. The test
   `no_external_symbols` checks the last rule.
 - `merit.adc` prohibits `pragma Assume` and `pragma Annotate`, because they can hide a check that is not proven.
@@ -74,7 +74,9 @@ these 45. [problem.md](problem.md) describes the layout of the file. The tool `r
 | Path | Content |
 |---|---|
 | `src/` | The library |
+| `c_api/` | The C header and the C interface |
 | `tests/` | The tests, a separate Alire crate |
+| `tests/c/` | The tests of the C interface from C |
 | `tests/recorded/` | The tests with recorded problems, which need HDF5 |
 | `docs/` | The documentation. GitHub Pages publishes it from `main`. |
 | `gpr/` | The SPARKlib project for CMake builds |

@@ -51,8 +51,8 @@ GNATprove proves that a sum of any length does not overflow. The types `Factor` 
 `Merit.Checker` accepts any bits in the problem, the solution and the tolerances. It examines each number before it uses
 it. If an enclosure is too large to be a factor of the next product, the checker rejects the solution.
 
-The checker does not examine the number `c` for the eigenvalue bound. The caller must give a number in the range
-`-2^100 .. 2^100`.
+`Merit.Checker` does not examine the number `c` for the eigenvalue bound. An Ada caller must give a number in the range
+`-2^100 .. 2^100`. The C interface examines `c`.
 
 ## Cost
 

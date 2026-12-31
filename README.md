@@ -3,8 +3,7 @@
 `merit` is a library for real-time control, written in Ada/SPARK. It will solve strictly convex quadratic programs
 (QPs) and check each solution with proven code.
 
-**Status: in development. Do not use it yet.** The checker works. It has no C interface yet. The solver does not exist
-yet.
+**Status: in development. Do not use it yet.** The checker works, also from C and C++. The solver does not exist yet.
 
 ## Design
 
@@ -20,6 +19,7 @@ The checker also uses floating-point arithmetic, so it calculates intervals that
 [docs/rounding.md](docs/rounding.md) describes the method.
 
 [docs/problem.md](docs/problem.md) defines the problem and the solution.
+[docs/c-interface.md](docs/c-interface.md) describes the use from C and C++.
 
 The library does not allocate memory, does not raise exceptions, and does not use the Ada run-time library.
 
@@ -33,6 +33,7 @@ The library does not allocate memory, does not raise exceptions, and does not us
 | If the checker accepts a solution, the exact residual and the exact change of the limits meet the tolerances of the caller. | Proven by GNATprove |
 | The measured values are near the exact values. | Tested only |
 | The checker accepts correct solutions and rejects incorrect solutions of recorded problems. | Tested only |
+| The C interface gives the data of the caller to the checker without a change. | Tested only |
 | The library needs no external symbols. | Tested only |
 | Theorems 1, 2 and 3 in `docs/theory.md` are correct. | Proven on paper |
 
@@ -43,7 +44,8 @@ These claims depend on the following assumptions:
 - The processor uses IEEE 754 binary64 arithmetic and rounds to nearest, ties to even.
 - The processor does not replace subnormal numbers with zero. Some programs set this mode for speed, for example with
   `-ffast-math`.
-- The caller obeys the preconditions. The compiled library does not check them.
+- An Ada caller obeys the preconditions. The compiled library does not check them.
+- A C caller obeys the [rules of the C interface](docs/c-interface.md#what-the-caller-must-do).
 
 ## Build
 

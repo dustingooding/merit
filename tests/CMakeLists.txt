@@ -1,0 +1,55 @@
+# The tests and the proof. The parent directory sets the variables for the Ada tools.
+enable_language(C)
+find_program(GNATPROVE_EXECUTABLE gnatprove HINTS ${ada_tools_hint} REQUIRED)
+
+add_custom_target(merit_tests ALL
+  COMMAND ${build_ada} -P ${CMAKE_CURRENT_SOURCE_DIR}/merit_tests.gpr
+  COMMENT "Building the tests"
+  VERBATIM)
+add_dependencies(merit_tests merit)
+
+foreach(unit c_api checker enclosures)
+  add_test(NAME ${unit} COMMAND ${PROJECT_BINARY_DIR}/tests/test_${unit})
+  set_tests_properties(${unit} PROPERTIES LABELS unit)
+endforeach()
+
+add_executable(test_c_api_from_c c/test_c_api.c)
+set_target_properties(test_c_api_from_c PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
+target_compile_options(test_c_api_from_c PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_link_libraries(test_c_api_from_c PRIVATE merit::merit)
+add_test(NAME c_api_from_c COMMAND test_c_api_from_c)
+set_tests_properties(c_api_from_c PROPERTIES LABELS unit)
+
+add_test(NAME no_external_symbols
+  COMMAND ${CMAKE_COMMAND} -DLIBRARY=${library_file} -DNM=${ada_tools_dir}/nm
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/check_no_external_symbols.cmake)
+set_tests_properties(no_external_symbols PROPERTIES LABELS unit)
+
+add_test(NAME proof
+  COMMAND ${with_ada_tools} ${GNATPROVE_EXECUTABLE} -P ${PROJECT_SOURCE_DIR}/merit.gpr -j${jobs} ${project_options})
+set_tests_properties(proof PROPERTIES LABELS proof)
+
+# The recorded problems are in an HDF5 file.
+option(MERIT_RECORDED_TESTS "Build the tests with recorded problems. They need the HDF5 C library." ON)
+if(MERIT_RECORDED_TESTS)
+  # Debian and Ubuntu install HDF5 in a directory of its own.
+  set(hdf5_suffixes ${CMAKE_HOST_SYSTEM_PROCESSOR}-linux-gnu/hdf5/serial)
+  find_library(HDF5_LIBRARY hdf5 PATHS /usr/lib PATH_SUFFIXES ${hdf5_suffixes})
+  find_library(HDF5_HL_LIBRARY hdf5_hl PATHS /usr/lib PATH_SUFFIXES ${hdf5_suffixes})
+  if(NOT HDF5_LIBRARY OR NOT HDF5_HL_LIBRARY)
+    message(FATAL_ERROR "The tests with recorded problems need HDF5: install libhdf5-dev or set MERIT_RECORDED_TESTS=OFF")
+  endif()
+  cmake_path(GET HDF5_LIBRARY PARENT_PATH hdf5_dir)
+
+  add_custom_target(recorded_tests ALL
+    COMMAND ${build_ada} -XMERIT_HDF5_DIR=${hdf5_dir}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/recorded/recorded_tests.gpr
+    COMMENT "Building the tests with recorded problems"
+    VERBATIM)
+  add_dependencies(recorded_tests merit_tests)
+
+  add_test(NAME recorded
+    COMMAND ${PROJECT_BINARY_DIR}/recorded_tests/test_recorded
+            ${CMAKE_CURRENT_SOURCE_DIR}/recorded/data/recorded.h5)
+  set_tests_properties(recorded PROPERTIES LABELS unit)
+endif()
