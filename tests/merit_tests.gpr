@@ -9,7 +9,7 @@ project Merit_Tests is
    for Object_Dir use Build_Dir & "/tests";
    for Exec_Dir use Build_Dir & "/tests";
    for Create_Missing_Dirs use "True";
-   for Main use ("test_checker.adb", "test_enclosures.adb");
+   for Main use ("test_c_api.adb", "test_checker.adb", "test_enclosures.adb");
 
    package Compiler is
       for Default_Switches ("Ada") use ("-O1", "-ffp-contract=off", "-g", "-gnat2022", "-gnatwa", "-gnatwe");
