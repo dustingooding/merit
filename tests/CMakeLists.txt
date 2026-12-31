@@ -1,5 +1,6 @@
 # The tests and the proof. The parent directory sets the variables for the Ada tools.
 enable_language(C)
+enable_language(CXX)
 find_program(GNATPROVE_EXECUTABLE gnatprove HINTS ${ada_tools_hint} REQUIRED)
 
 add_custom_target(merit_tests ALL
@@ -19,6 +20,13 @@ target_compile_options(test_c_api_from_c PRIVATE -Wall -Wextra -Wpedantic -Werro
 target_link_libraries(test_c_api_from_c PRIVATE merit::merit)
 add_test(NAME c_api_from_c COMMAND test_c_api_from_c)
 set_tests_properties(c_api_from_c PROPERTIES LABELS unit)
+
+add_executable(test_cpp_api cpp/test_cpp_api.cpp)
+set_target_properties(test_cpp_api PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(test_cpp_api PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror)
+target_link_libraries(test_cpp_api PRIVATE merit::merit)
+add_test(NAME cpp_api COMMAND test_cpp_api)
+set_tests_properties(cpp_api PROPERTIES LABELS unit)
 
 add_test(NAME no_external_symbols
   COMMAND ${CMAKE_COMMAND} -DLIBRARY=${library_file} -DNM=${ada_tools_dir}/nm

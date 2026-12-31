@@ -1,8 +1,9 @@
 # C interface
 
-C and C++ programs use the checker with the header [`merit.h`](https://github.com/dustingooding/merit/blob/main/c_api/merit.h)
+C programs use the checker with the header [`merit.h`](https://github.com/dustingooding/merit/blob/main/c_api/merit.h)
 and the static library `libmerit.a`. [problem.md](problem.md) defines the problem and the solution.
-[theory.md](theory.md#acceptance) shows what acceptance means.
+[theory.md](theory.md#acceptance) shows what acceptance means. For C++ programs, use the
+[C++ interface](cpp-interface.md): it finds more errors of the caller.
 
 ## Add merit to a CMake project
 

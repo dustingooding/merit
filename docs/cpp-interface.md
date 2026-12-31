@@ -1,0 +1,86 @@
+# C++ interface
+
+C++20 programs use the checker with the header
+[`merit.hpp`](https://github.com/dustingooding/merit/blob/main/c_api/merit.hpp). It contains no raw pointers and has no
+dependencies. [problem.md](problem.md) defines the problem and the solution. [theory.md](theory.md#acceptance) shows what
+acceptance means.
+
+[c-interface.md](c-interface.md#add-merit-to-a-cmake-project) shows how to add `merit` to a CMake project.
+
+## Example
+
+```cpp
+#include "merit.hpp"
+
+// Once, before the control loop starts. The constructor allocates all memory.
+merit::Checker checker{ { .inputs = 60, .forms = 91, .slacks = 90, .rows = 1049 } };
+
+// In the control loop. This allocates nothing and does not throw.
+const merit::Problem problem{
+  .slack_weight = 1000.0,
+  .hessian = merit::Matrix::by_columns(hessian, { .rows = 60, .columns = 60 }),
+  .gradient = gradient,
+  .input_lower = input_lower,
+  .input_upper = input_upper,
+  .forms = merit::Matrix::by_rows(forms, { .rows = 91, .columns = 60 }),
+  .rows = rows, // a contiguous range of merit::Row, for example a std::vector
+  .curvature_claim = 0.05,
+};
+const merit::Solution solution{ .inputs = inputs, .slacks = slacks, .multipliers = multipliers };
+const merit::Result result = checker.verify(problem, solution, { .move = 1e-5, .distance = 1e-6 });
+if (not result.accepted()) {
+  // Do not use the solution. result.status and result.finding show the reason.
+}
+```
+
+`curvature_claim` is the number `c` in [theory.md](theory.md#calculation-of-the-eigenvalue-bound).
+
+## Matrices
+
+The type `merit::Matrix` contains the order of the elements in memory. The checker accepts both orders.
+
+| Function | Elements that are adjacent in memory |
+|---|---|
+| `Matrix::by_rows` | The elements of a row, as in a C array |
+| `Matrix::by_columns` | The elements of a column, as in Eigen by default |
+
+A program that does not state the order does not compile. `transposed()` exchanges the rows and the columns without a
+copy. Use it if each column of a matrix contains one form, because each row of `forms` must be one form:
+
+```cpp
+.forms = merit::Matrix::by_columns(forms, { .rows = input_count, .columns = form_count }).transposed()
+```
+
+`merit::Matrix` cannot find a wrong order that the caller states. For Eigen, get the order from the matrix type:
+
+```cpp
+template<typename Derived>
+auto view(const Eigen::PlainObjectBase<Derived>& matrix) -> merit::Matrix
+{
+  const std::span elements{ matrix.data(), static_cast<std::size_t>(matrix.size()) };
+  const merit::Shape shape{ static_cast<std::size_t>(matrix.rows()), static_cast<std::size_t>(matrix.cols()) };
+  return Derived::IsRowMajor ? merit::Matrix::by_rows(elements, shape) : merit::Matrix::by_columns(elements, shape);
+}
+```
+
+## Results
+
+`merit::Status` has the values of the [C interface](c-interface.md#functions). `Result::finding` is empty if the
+measured values have no meaning. `Finding::distance()` gives the value that the tolerance `distance` limits.
+
+`verify` returns `Status::invalid_call` if the size of an array or a matrix is not the size of the checker. It does not
+read the data in this case.
+
+## Cost
+
+`Checker` copies the matrices and the rows to the layout of the C interface. For a problem with 60 inputs, 91 forms, 90
+slacks and 1,049 rows, this takes approximately 94,000 instructions, and the check approximately 1.3 million.
+
+## What the caller must do
+
+The headers and the C interface are not in SPARK. The caller must make sure that:
+
+- the data exists until `verify` returns, and no other thread changes it during the call
+- each thread has its own checker
+- the stated order of each matrix is correct
+- the processor rounds to nearest, and does not replace subnormal numbers with zero
