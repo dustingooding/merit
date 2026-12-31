@@ -55,7 +55,7 @@ Ada projects can also use `merit` as an Alire crate. To build the crate and its 
 |---|---|
 | `src/` | The library |
 | `tests/` | The tests, a separate Alire crate |
-| `docs/` | The documentation |
+| `docs/` | The documentation. GitHub Pages publishes it from `main`. |
 | `gpr/` | The SPARKlib project for CMake builds |
 | `merit.gpr`, `merit.adc` | The project file and the language restrictions |
 | `paseo.json` | The setup and the scripts for Paseo worktrees |
