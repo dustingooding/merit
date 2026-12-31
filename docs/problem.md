@@ -30,6 +30,11 @@ A solution contains the inputs, the slacks and one multiplier for each limit pai
 inputs, slacks, rows. A multiplier is positive at an upper limit, negative at a lower limit, and zero for a limit pair
 that is not active.
 
+A solver can return a very small multiplier with the wrong sign, for example 1e-11. If the limit for this sign does not
+exist, the checker rejects the solution with the status `Missing_Limit`. The caller can set such a multiplier to zero
+before the check. This is safe for a multiplier of any size, because the theorems hold for all multipliers. If
+the solution needs the multiplier, the residual becomes large, and the checker rejects the solution.
+
 [theory.md](theory.md) uses one vector `x` for all variables. Here, `x` is `u` followed by `s`.
 
 ## Recorded problems

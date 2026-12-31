@@ -34,6 +34,11 @@ if (not result.accepted()) {
 ```
 
 `curvature_claim` is the number `c` in [theory.md](theory.md#calculation-of-the-eigenvalue-bound).
+If it is above the smallest eigenvalue, the checker can reject correct solutions. If the weights of the problem can
+change, calculate the claim from the weights. Do not use a constant.
+
+[problem.md](problem.md#solution) describes small multipliers with the wrong sign, which cause the status
+`missing_limit`.
 
 ## Matrices
 
