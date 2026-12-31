@@ -32,13 +32,28 @@ terms so far. The exact values are of the type `SPARK.Big_Reals.Big_Real`, which
 
 The proof uses no `pragma Assume` and no justified checks. `merit.adc` prohibits both.
 
+The product of a number and an enclosure uses the products with both ends of the enclosure.
+
+## Scalar products with one margin
+
+The eigenvalue bound needs approximately 36,000 products for 60 inputs. For these sums, `Merit.Curvature` adds one
+margin at the end, and not one for each operation. This needs fewer instructions.
+
+Let `S` be at least the sum of the squares of each of the two vectors, and at least 1. Then no product and no partial
+sum is above `S`, because `|a b| <= (a² + b²) / 2`. The rounding errors of one term are at most `S * 2^-49`. The margin
+of `k` terms is at least `k S * 2^-49`. GNATprove proves each of these steps.
+
 ## Overflow
 
 The inputs are in the range `-2^100 .. 2^100`, and the bounds are in the range `-2^300 .. 2^300`. With these ranges,
-GNATprove proves that a sum of any length does not overflow. The types `Factor` and `Bound` state the ranges. Code
-that receives numbers from outside SPARK must check them against `Factor` before it calls this package.
+GNATprove proves that a sum of any length does not overflow. The types `Factor` and `Bound` state the ranges.
+
+`Merit.Checker` accepts any bits in the problem and the solution. It examines each number before it uses it. If an
+enclosure is too large to be a factor of the next product, the checker rejects the solution.
 
 ## Cost
 
-With GCC 16.1 at `-O2` on x86-64, each term of a sum takes 22 instructions. A sum of 60 terms takes approximately
-1,300 instructions.
+With GCC 16.1 at `-O2` on x86-64, each term of an enclosed sum takes approximately 22 instructions.
+
+Callgrind counted the instructions of a complete check. The recorded problems have 60 inputs, 60 or 90 slacks, and 689
+or 1,049 rows. A check takes 1.25 million instructions on average and 1.44 million at most.

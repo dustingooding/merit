@@ -3,7 +3,8 @@
 This document defines the values that the checker calculates and proves what they show. All arithmetic in this
 document is exact. [rounding.md](rounding.md) describes the floating-point calculation.
 
-The checker is not implemented yet. The proofs in this document are on paper. No tool checked them.
+`Merit.Checker` calculates the values. GNATprove proves that the calculated values are bounds of the exact values. The
+proofs in this document are on paper. No tool checked them.
 
 ## Problem
 
@@ -40,6 +41,7 @@ These conditions are sufficient because the problem is convex. They are necessar
 belongs to an infinite limit, no finite move exists. The checker rejects the solution.
 
 **Eigenvalue bound.** `μ` is a number with `0 < μ <= λ_min(H)`, where `λ_min(H)` is the smallest eigenvalue of `H`.
+[Calculation of the eigenvalue bound](#calculation-of-the-eigenvalue-bound) gives the method.
 
 The point `x` and the multipliers `λ` meet conditions 2 and 3 for the moved limits. Condition 2 holds because each
 limit that `x` violates moves to `a_i x`, and no limit moves past `a_i x`. Condition 3 holds because each limit with a
@@ -81,10 +83,36 @@ Therefore:
 
 If `d` is not zero, divide by `μ |d|`. If `d` is zero, the inequality holds. ∎
 
+## Calculation of the eigenvalue bound
+
+The variables are the inputs `u` and the slacks `s`, as in [problem.md](problem.md). No term of the objective contains
+an input and a slack. Therefore, the smallest eigenvalue is the smaller one of these values:
+
+- the slack weight `w`
+- the smallest eigenvalue of the Hessian `H_u` of the `n` inputs
+
+The caller gives a number `c` that it expects to be below the smallest eigenvalue of `H_u`. The checker does not trust
+this number. It calculates a lower triangular matrix `L` with `L L' ≈ H_u - c I`, which is a Cholesky factorization.
+Then it calculates a bound `d` of all entries of the deviation:
+
+    E = H_u - c I - L L'        |E_ij| <= d for each i and j
+
+**Theorem 3.** `λ_min(H_u) >= c - n d`.
+
+**Proof.** `H_u = c I + L L' + E`. The matrix `L L'` has no negative eigenvalue. By the theorem of Gershgorin, no
+eigenvalue of the symmetric matrix `E` has an absolute value above its largest absolute row sum, which is at most
+`n d`. Therefore `v' H_u v >= (c - n d) |v|²` for each vector `v`. ∎
+
+The proof uses no property of `L`. Thus an error in `L` cannot cause a wrong bound. It only makes `d` larger. If `c` is
+above the smallest eigenvalue, no `L` with a small deviation exists, and `c - n d` is too low.
+
 ## Acceptance
 
 The caller gives one tolerance for `m` and one for `|r| / μ`. The checker accepts a solution if both values are within
-their tolerances.
+their tolerances and `μ` is more than zero.
+
+A solver that stops at its iteration limit can return a point and multipliers that do not belong together. Then `m`,
+`r` or both are large, or a multiplier belongs to an infinite limit.
 
 ## What the theorems do not show
 

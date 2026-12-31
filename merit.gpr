@@ -15,10 +15,11 @@ library project Merit is
    for Create_Missing_Dirs use "True";
 
    --  -ffp-contract=off prevents fused operations: the proof assumes that each operation rounds.
+   --  -fno-tree-loop-distribute-patterns prevents calls of memset and memcpy, which are external symbols.
    --  -gnatp removes the run-time checks: the proof shows that they cannot fail.
    package Compiler is
       for Default_Switches ("Ada") use
-        ("-O2", "-gnatn", "-gnatp", "-ffp-contract=off", "-g", "-gnat2022", "-gnatwa", "-gnatwe");
+        ("-O2", "-gnatn", "-gnatp", "-ffp-contract=off", "-fno-tree-loop-distribute-patterns", "-g", "-gnat2022", "-gnatwa", "-gnatwe");
       for Local_Configuration_Pragmas use "merit.adc";
    end Compiler;
 
