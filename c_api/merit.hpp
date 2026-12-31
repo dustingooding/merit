@@ -62,6 +62,9 @@ public:
     return elements_[has_adjacent_rows_ ? row * shape_.columns + column : column * shape_.rows + row];
   }
 
+  [[nodiscard]] constexpr auto has_adjacent_rows() const -> bool { return has_adjacent_rows_; }
+  [[nodiscard]] constexpr auto elements() const -> std::span<const double> { return elements_; }
+
 private:
   constexpr Matrix(std::span<const double> elements, Shape shape, bool has_adjacent_rows)
     : elements_{ elements }, shape_{ shape }, has_adjacent_rows_{ has_adjacent_rows }
@@ -173,8 +176,8 @@ public:
     -> Result
   {
     if (not has_memory() or not fits(problem) or not fits(solution)) { return {}; }
-    copy_hessian(problem.hessian);
-    copy_forms(problem.forms);
+    if (not problem.hessian.has_adjacent_rows()) { copy_hessian(problem.hessian); }
+    if (not problem.forms.has_adjacent_rows()) { copy_forms(problem.forms); }
     copy_rows(problem.rows);
 
     const merit_problem c_problem{
@@ -183,11 +186,11 @@ public:
       .slack_count = sizes_.slacks,
       .row_count = sizes_.rows,
       .slack_weight = problem.slack_weight,
-      .hessian = hessian_.data(),
+      .hessian = (problem.hessian.has_adjacent_rows() ? problem.hessian.elements() : hessian_).data(),
       .gradient = problem.gradient.data(),
       .input_lower = problem.input_lower.data(),
       .input_upper = problem.input_upper.data(),
-      .forms = forms_.data(),
+      .forms = (problem.forms.has_adjacent_rows() ? problem.forms.elements() : forms_).data(),
       .rows = rows_.data(),
     };
     const merit_solution c_solution{ .inputs = solution.inputs.data(),
@@ -275,7 +278,7 @@ private:
 
   Sizes sizes_;
   std::vector<double> memory_;
-  // The data in the layout of the C interface.
+  // The data in the layout of the C interface. A matrix with adjacent rows has this layout already and needs no copy.
   std::vector<double> hessian_;
   std::vector<double> forms_;
   std::vector<merit_row> rows_;

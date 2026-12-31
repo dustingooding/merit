@@ -73,8 +73,15 @@ read the data in this case.
 
 ## Cost
 
-`Checker` copies the matrices and the rows to the layout of the C interface. For a problem with 60 inputs, 91 forms, 90
-slacks and 1,049 rows, this takes approximately 94,000 instructions, and the check approximately 1.3 million.
+`Checker` gives a matrix with adjacent rows to the C interface without a copy. It copies a matrix with adjacent columns,
+and the rows of the problem, to the layout of the C interface. This table has the cost for a problem with 60 inputs, 91
+forms, 90 slacks and 1,049 rows. The check takes approximately 1.3 million instructions more.
+
+| Hessian | Forms | Instructions of `Checker` |
+|---|---|---|
+| `by_rows` | `by_rows` | 18,000 |
+| `by_columns` | `by_rows`, or `by_columns` with `transposed()` | 30,000 |
+| `by_columns` | `by_columns` | 64,000 |
 
 ## What the caller must do
 
