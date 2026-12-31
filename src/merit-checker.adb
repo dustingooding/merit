@@ -111,7 +111,8 @@ package body Merit.Checker with SPARK_Mode is
    function Is_Accepted (Finding : Measurement; Limits : Tolerances) return Boolean is
       Largest_Residual : Enclosure;
    begin
-      if Finding.Status /= Measured
+      if not (Limits.Move'Valid and then Limits.Distance'Valid)
+        or else Finding.Status /= Measured
         or else Finding.Largest_Move > Limits.Move
         or else Limits.Distance < 0.0
         or else Finding.Curvature <= 0.0
@@ -126,5 +127,22 @@ package body Merit.Checker with SPARK_Mode is
       Lemma_Square_Order (Real (Largest_Residual.Low), Real (Limits.Distance) * Real (Finding.Curvature));
       return Finding.Residual_Squared <= Product (Largest_Residual.Low, Largest_Residual.Low).Low;
    end Is_Accepted;
+
+   procedure Verify
+     (Given           : Problem;
+      Answer          : Solution;
+      Curvature_Claim : Factor;
+      Limits          : Tolerances;
+      Work            : out Workspace;
+      L               : out Matrix;
+      Finding         : out Measurement;
+      Accepted        : out Boolean) is
+   begin
+      Check (Given, Answer, Curvature_Claim, Work, L, Finding);
+      Accepted := Is_Accepted (Finding, Limits);
+      if Accepted then
+         Exact.Lemma_Wider_Move (Given, Answer, Real (Finding.Largest_Move), Real (Limits.Move));
+      end if;
+   end Verify;
 
 end Merit.Checker;

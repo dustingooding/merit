@@ -26,8 +26,16 @@ procedure Test_Checker is
       return Result;
    end Measure;
 
-   function Is_Accepted (Given : Problem; Answer : Solution) return Boolean
-   is (Is_Accepted (Measure (Given, Answer), Tight));
+   function Is_Accepted (Given : Problem; Answer : Solution; Limits : Tolerances := Tight) return Boolean is
+      Work    : Workspace
+        (Given.Input_Count, Given.Input_Count + Given.Form_Count, Given.Input_Count + Given.Slack_Count);
+      L       : Matrix (1 .. Given.Input_Count, 1 .. Given.Input_Count);
+      Finding : Measurement;
+      Result  : Boolean;
+   begin
+      Verify (Given, Answer, Claim, Limits, Work, L, Finding, Result);
+      return Result;
+   end Is_Accepted;
 
    --  minimize u² - 4 u + s + 1/2 s² with u <= 1 and -2 <= u - s: the optimum is u = 1, s = 0.
    Small       : constant Problem :=
@@ -107,6 +115,7 @@ procedure Test_Checker is
    procedure Test_Invalid_Data is
       Given  : Problem := Small;
       Answer : Solution := Small_Right;
+      Limits : Tolerances := Tight;
 
       type Patterns is array (Positive range <>) of Unsigned_64;
       Infinity : constant Unsigned_64 := 16#7FF0_0000_0000_0000#;
@@ -118,6 +127,19 @@ procedure Test_Checker is
          16#4630_0000_0000_0001#,      --  The first number above 2 ** 100
          16#7FEF_FFFF_FFFF_FFFF#];     --  The largest finite number
 
+      procedure Try_Rejection (Target : System.Address; Name : String) is
+         Bits     : Unsigned_64
+         with Import, Volatile, Address => Target;
+         Original : constant Unsigned_64 := Bits;
+      begin
+         for Pattern of Invalid loop
+            Bits := Pattern;
+            Check
+              (not Is_Accepted (Given, Answer, Limits), "a solution is rejected with invalid bits in " & Name);
+         end loop;
+         Bits := Original;
+      end Try_Rejection;
+
       procedure Try (Target : System.Address; Name : String) is
          Bits     : Unsigned_64
          with Import, Volatile, Address => Target;
@@ -128,6 +150,7 @@ procedure Test_Checker is
             Check (Measure (Given, Answer).Status = Invalid_Data, "invalid bits are found in " & Name);
          end loop;
          Bits := Original;
+         Try_Rejection (Target, Name);
       end Try;
 
       procedure Try_Indexes (First, Second, Slack : Integer; Name : String) is
@@ -154,7 +177,9 @@ procedure Test_Checker is
       Try (Answer.Input_Multipliers (1)'Address, "a multiplier of an input");
       Try (Answer.Slack_Multipliers (1)'Address, "a multiplier of a slack");
       Try (Answer.Row_Multipliers (1)'Address, "a multiplier of a row");
-      Check (Is_Accepted (Given, Answer), "the solution is accepted again without invalid bits");
+      Try_Rejection (Limits.Move'Address, "the tolerance of the moves");
+      Try_Rejection (Limits.Distance'Address, "the tolerance of the distance");
+      Check (Is_Accepted (Given, Answer, Limits), "the solution is accepted again without invalid bits");
 
       Try_Indexes (1, No_Index, 0, "a first expression above the range");
       Try_Indexes (No_Index, No_Index, 0, "a row without a first expression");

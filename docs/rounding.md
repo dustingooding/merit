@@ -48,8 +48,11 @@ of `k` terms is at least `k S * 2^-49`. GNATprove proves each of these steps.
 The inputs are in the range `-2^100 .. 2^100`, and the bounds are in the range `-2^300 .. 2^300`. With these ranges,
 GNATprove proves that a sum of any length does not overflow. The types `Factor` and `Bound` state the ranges.
 
-`Merit.Checker` accepts any bits in the problem and the solution. It examines each number before it uses it. If an
-enclosure is too large to be a factor of the next product, the checker rejects the solution.
+`Merit.Checker` accepts any bits in the problem, the solution and the tolerances. It examines each number before it uses
+it. If an enclosure is too large to be a factor of the next product, the checker rejects the solution.
+
+The checker does not examine the number `c` for the eigenvalue bound. The caller must give a number in the range
+`-2^100 .. 2^100`.
 
 ## Cost
 

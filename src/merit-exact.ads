@@ -236,4 +236,42 @@ package Merit.Exact with SPARK_Mode, Ghost is
                          To_Real (Given.Input_Count) * abs Deviation (Given.Hessian, L, Shift, Row, Column)
                          <= Real (Shift) - Curvature)));
 
+   --  Acceptance
+
+   --  A move that is within a tolerance is also within a wider tolerance.
+   procedure Lemma_Wider_Move (Given : Problem; Answer : Solution; Move, Wider_Move : Big_Real)
+   with
+     Global => null,
+     Pre    =>
+       Is_Consistent (Given, Answer) and then Move <= Wider_Move and then All_Moves_Within (Given, Answer, Move),
+     Post   => All_Moves_Within (Given, Answer, Wider_Move);
+
+   --  True if m <= Move and |r| / Curvature <= Distance, for the exact m and r, and L shows that no eigenvalue of the
+   --  Hessian is below Curvature. The condition of the residual has no division and no square root:
+   --  |r|² <= (Distance * Curvature)².
+   function Meets_Tolerances
+     (Given     : Problem;
+      Answer    : Solution;
+      L         : Matrix;
+      Shift     : Factor;
+      Curvature : Big_Real;
+      Move      : Big_Real;
+      Distance  : Big_Real) return Boolean
+   with
+     Global => null,
+     Pre    =>
+       Is_Consistent (Given, Answer)
+       and then L'First (1) = 1
+       and then L'First (2) = 1
+       and then L'Last (1) = Given.Input_Count
+       and then L'Last (2) = Given.Input_Count,
+     Post   =>
+       Meets_Tolerances'Result
+       = (Curvature > To_Real (0)
+          and then Distance >= To_Real (0)
+          and then Shows_Curvature (Given, L, Shift, Curvature)
+          and then All_Moves_Within (Given, Answer, Move)
+          and then Residual_Squared (Given, Answer, Given.Input_Count + Given.Slack_Count)
+                   <= (Distance * Curvature) * (Distance * Curvature));
+
 end Merit.Exact;
