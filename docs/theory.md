@@ -3,8 +3,9 @@
 This document defines the values that the checker calculates and proves what they show. All arithmetic in this
 document is exact. [rounding.md](rounding.md) describes the floating-point calculation.
 
-`Merit.Checker` calculates the values. GNATprove proves that the calculated values are bounds of the exact values. The
-proofs in this document are on paper. No tool checked them.
+`Merit.Checker` calculates the values. GNATprove proves that the calculated values are bounds of the exact values, and
+that the exact values of an accepted solution meet the [tolerances](#acceptance). The proofs in this document are on
+paper. No tool checked them.
 
 ## Problem
 
@@ -108,8 +109,25 @@ above the smallest eigenvalue, no `L` with a small deviation exists, and `c - n 
 
 ## Acceptance
 
-The caller gives one tolerance for `m` and one for `|r| / μ`. The checker accepts a solution if both values are within
-their tolerances and `μ` is more than zero.
+The caller gives the tolerance `t_m` for `m` and the tolerance `t_d` for `|r| / μ`. If `Merit.Checker.Verify` accepts a
+solution, these conditions hold for the exact values:
+
+1. `m <= t_m`, and no multiplier that is not zero belongs to an infinite limit.
+2. `|r|² <= (t_d μ)²`, with `t_d >= 0`.
+3. `0 < μ <= w`, and `n |E_ij| <= c - μ` for each entry of `E`.
+
+GNATprove proves this statement. The function `Merit.Exact.Meets_Tolerances` contains it. The calculated value
+`Finding.Curvature` is `μ`.
+
+**Consequence.** If the checker accepts `x`, a problem exists that has the given objective and limits that differ from
+the given limits by at most `t_m`. The distance from `x` to the optimum of this problem is at most `t_d`.
+
+**Proof.** The problem is the one with the moved limits. Condition 1 bounds the moves. By theorem 3 and condition 3, `μ`
+is a lower bound of the smallest eigenvalue of `H`. By theorem 2 and condition 2, the distance is at most
+`|r| / μ <= t_d`. ∎
+
+The statement has one direction only. The checker can reject a solution with exact values that are slightly below the
+tolerances, because the calculated values contain margins for rounding.
 
 A solver that stops at its iteration limit can return a point and multipliers that do not belong together. Then `m`,
 `r` or both are large, or a multiplier belongs to an infinite limit.

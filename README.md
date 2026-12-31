@@ -27,9 +27,10 @@ The library does not allocate memory, does not raise exceptions, and does not us
 
 | Claim | Evidence |
 |---|---|
-| The library has no run-time errors, for any bits in the problem and the solution. | Proven by GNATprove |
+| The library has no run-time errors, for any bits in the problem, the solution and the tolerances. | Proven by GNATprove |
 | The measured residual and the measured change of the limits are not below the exact values. | Proven by GNATprove, and tested against rational arithmetic |
 | The deviation of the factorization from the Hessian is within the bound that theorem 3 needs. | Proven by GNATprove |
+| If the checker accepts a solution, the exact residual and the exact change of the limits meet the tolerances of the caller. | Proven by GNATprove |
 | The measured values are near the exact values. | Tested only |
 | The checker accepts correct solutions and rejects incorrect solutions of recorded problems. | Tested only |
 | The library needs no external symbols. | Tested only |

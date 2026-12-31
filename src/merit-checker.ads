@@ -68,24 +68,69 @@ package Merit.Checker with SPARK_Mode is
           and then Exact.All_Moves_Within (Given, Answer, Real (Finding.Largest_Move))
           and then Exact.Shows_Curvature (Given, L, Curvature_Claim, Real (Finding.Curvature)));
 
-   --  Tolerances for the largest move of a limit, and for the distance |r| / curvature.
+   --  Tolerances for the largest move of a limit, and for the distance |r| / curvature. docs/theory.md shows what they
+   --  mean.
    type Tolerances is record
       Move     : Factor;
       Distance : Factor;
    end record;
 
+   --  Compares a measurement with the tolerances. Limits can contain any bits.
    function Is_Accepted (Finding : Measurement; Limits : Tolerances) return Boolean
    with
-     Global => null,
-     Post   =>
+     Global              => null,
+     Potentially_Invalid => Limits,
+     Post                =>
        (if Is_Accepted'Result
         then
-          Finding.Status = Measured
+          Limits'Valid_Scalars
+          and then Finding.Status = Measured
           and then Finding.Curvature > 0.0
           and then Limits.Distance >= 0.0
           and then Real (Finding.Largest_Move) <= Real (Limits.Move)
           and then Real (Finding.Residual_Squared)
                    <= (Real (Limits.Distance) * Real (Finding.Curvature))
                       * (Real (Limits.Distance) * Real (Finding.Curvature)));
+
+   --  Measures the solution and compares it with the tolerances. If Accepted is True, then the exact values meet the
+   --  tolerances. If it is False, then Finding contains the reason.
+   --
+   --  Given, Answer and Limits can contain any bits. The other parameters are as in Check.
+   procedure Verify
+     (Given           : Problem;
+      Answer          : Solution;
+      Curvature_Claim : Factor;
+      Limits          : Tolerances;
+      Work            : out Workspace;
+      L               : out Matrix;
+      Finding         : out Measurement;
+      Accepted        : out Boolean)
+   with
+     Global              => null,
+     Potentially_Invalid => (Given, Answer, Limits),
+     Pre                 =>
+       Same_Sizes (Given, Answer)
+       and then Work.Input_Count = Given.Input_Count
+       and then Work.Expression_Count = Given.Input_Count + Given.Form_Count
+       and then Work.Variable_Count = Given.Input_Count + Given.Slack_Count
+       and then L'First (1) = 1
+       and then L'First (2) = 1
+       and then L'Last (1) = Given.Input_Count
+       and then L'Last (2) = Given.Input_Count,
+     Post                =>
+       (if Accepted
+        then
+          Given'Valid_Scalars
+          and then Answer'Valid_Scalars
+          and then Limits'Valid_Scalars
+          and then Exact.Is_Consistent (Given, Answer)
+          and then Exact.Meets_Tolerances
+                     (Given,
+                      Answer,
+                      L,
+                      Curvature_Claim,
+                      Curvature => Real (Finding.Curvature),
+                      Move      => Real (Limits.Move),
+                      Distance  => Real (Limits.Distance)));
 
 end Merit.Checker;
