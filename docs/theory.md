@@ -55,6 +55,8 @@ multiplier that is not zero moves to `a_i x`.
 **Proof.** The definition of `r` gives `H x + (g - r) + A' λ = 0`, which is condition 1 for the gradient `g - r`.
 Conditions 2 and 3 hold for the moved limits. ∎
 
+The proof uses no property of the solver. `λ` can be any vector.
+
 Thus `x` solves a problem that differs from the given problem by at most `m` in each limit and by `r` in the gradient.
 
 ## Theorem 2

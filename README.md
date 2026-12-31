@@ -3,7 +3,8 @@
 `merit` is a library for real-time control, written in Ada/SPARK. It will solve strictly convex quadratic programs
 (QPs) and check each solution with proven code.
 
-**Status: in development. Do not use it yet.** The checker works, also from C and C++. The solver does not exist yet.
+**Status: early release.** The checker is ready for evaluation, from Ada, C and C++. Its interfaces can change before
+version 1.0. The solver does not exist yet.
 
 ## Design
 
