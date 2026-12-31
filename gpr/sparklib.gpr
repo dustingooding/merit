@@ -1,0 +1,11 @@
+--  SPARKlib, the proof library of SPARK. merit uses it only in contracts. Alire builds use the sparklib crate instead
+--  of this file. CMake builds use the copy in the GNATprove installation, which needs an object directory from each
+--  user.
+
+project SPARKlib extends "sparklib_light_internal" is
+
+   for Object_Dir use external ("MERIT_BUILD_DIR") & "/sparklib";
+   for Source_Dirs use SPARKlib_Light_Internal'Source_Dirs;
+   for Excluded_Source_Files use SPARKlib_Light_Internal'Excluded_Source_Files;
+
+end SPARKlib;

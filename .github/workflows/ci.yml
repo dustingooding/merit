@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build-test-prove:
+    name: Build, test and prove
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the Ada tools
+        uses: ./.github/actions/ada-tools
+
+      - name: Configure
+        run: cmake --preset=default
+
+      - name: Build
+        run: cmake --build --preset=default
+
+      - name: Test
+        run: ctest --preset=unit
+
+      - name: Prove
+        run: ctest --preset=proof

@@ -1,0 +1,5 @@
+--  Restrictions for each unit of the library. The compiler rejects a unit that violates one.
+
+pragma Restrictions (No_Elaboration_Code);
+pragma Restrictions (No_Use_Of_Pragma => Assume);
+pragma Restrictions (No_Use_Of_Pragma => Annotate);

@@ -1,0 +1,19 @@
+name = "merit"
+description = "Proven checker for solutions of strictly convex quadratic programs"
+version = "0.1.0-dev"
+
+authors = ["dustingooding"]
+maintainers = ["dustingooding@users.noreply.github.com"]
+maintainers-logins = ["dustingooding"]
+licenses = "Apache-2.0 WITH LLVM-exception"
+website = "https://github.com/dustingooding/merit"
+tags = ["spark", "optimization", "qp", "control"]
+
+project-files = ["merit.gpr"]
+
+[configuration]
+disabled = true
+
+[[depends-on]]
+gnat = ">=16"
+sparklib = "^16.1.0"

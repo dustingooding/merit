@@ -1,0 +1,55 @@
+# merit
+
+`merit` is a library for real-time control, written in Ada/SPARK. It will solve strictly convex quadratic programs
+(QPs) and check each solution with proven code.
+
+**Status: in development. Do not use it yet.** The library contains only the rounding arithmetic. The checker and the
+solver do not exist yet.
+
+## Design
+
+The checker and the solver are independent. The checker accepts the solution of any solver. It calculates three
+values:
+
+- the residual of the optimality condition
+- the largest change of a limit that makes the solution consistent with its multipliers
+- a lower bound of the smallest eigenvalue of the Hessian
+
+These values bound the error of the solution. [docs/theory.md](docs/theory.md) gives the theorems and their proofs.
+The checker also uses floating-point arithmetic, so it calculates intervals that contain the exact values.
+[docs/rounding.md](docs/rounding.md) describes the method.
+
+The library does not allocate memory, does not raise exceptions, and does not use the Ada run-time library.
+
+## Assurance
+
+| Claim | Evidence |
+|---|---|
+| `Merit.Enclosures` has no run-time errors. | Proven by GNATprove |
+| The interval of a sum of products contains the exact value. | Proven by GNATprove, and tested against rational arithmetic |
+| The interval is narrow. | Tested only |
+| The library needs no external symbols. | Tested only |
+| Theorems 1 and 2 in `docs/theory.md` are correct. | Proven on paper |
+
+These claims depend on the following assumptions:
+
+- GNATprove and its provers are correct.
+- The compiler is correct, and the build uses the switches in `merit.gpr`.
+- The processor uses IEEE 754 binary64 arithmetic and rounds to nearest, ties to even.
+- The processor does not replace subnormal numbers with zero. Some programs set this mode for speed, for example with
+  `-ffast-math`.
+- The caller obeys the preconditions. The compiled library does not check them.
+
+## Build
+
+[docs/development.md](docs/development.md) describes the installation of the tools.
+
+```sh
+cmake --preset=default
+cmake --build --preset=default
+ctest --preset=default
+```
+
+## License
+
+[Apache-2.0 WITH LLVM-exception](LICENSE)

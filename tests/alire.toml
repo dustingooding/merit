@@ -1,0 +1,20 @@
+name = "merit_tests"
+description = "Tests of merit"
+version = "0.1.0-dev"
+
+authors = ["dustingooding"]
+maintainers = ["dustingooding@users.noreply.github.com"]
+maintainers-logins = ["dustingooding"]
+licenses = "Apache-2.0 WITH LLVM-exception"
+
+project-files = ["merit_tests.gpr"]
+executables = ["test_enclosures"]
+
+[configuration]
+disabled = true
+
+[[depends-on]]
+merit = "*"
+
+[[pins]]
+merit = { path = ".." }
