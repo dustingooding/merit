@@ -7,7 +7,8 @@ check each solution with proven code.
 
 - [Theory of the checker](theory.md): the values that the checker calculates, and what they show
 - [Problem](problem.md): the problem, the solution, and the layout of the recorded problems
-- [C interface](c-interface.md): how C and C++ programs use the checker
+- [C++ interface](cpp-interface.md): how C++ programs use the checker
+- [C interface](c-interface.md): how C programs use the checker
 - [Rounding](rounding.md): how floating-point calculations give proven intervals
 - [Development](development.md): tools, commands and rules
 

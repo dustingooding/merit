@@ -19,7 +19,8 @@ The checker also uses floating-point arithmetic, so it calculates intervals that
 [docs/rounding.md](docs/rounding.md) describes the method.
 
 [docs/problem.md](docs/problem.md) defines the problem and the solution.
-[docs/c-interface.md](docs/c-interface.md) describes the use from C and C++.
+[docs/cpp-interface.md](docs/cpp-interface.md) describes the use from C++, and
+[docs/c-interface.md](docs/c-interface.md) the use from C.
 
 The library does not allocate memory, does not raise exceptions, and does not use the Ada run-time library.
 
@@ -33,7 +34,7 @@ The library does not allocate memory, does not raise exceptions, and does not us
 | If the checker accepts a solution, the exact residual and the exact change of the limits meet the tolerances of the caller. | Proven by GNATprove |
 | The measured values are near the exact values. | Tested only |
 | The checker accepts correct solutions and rejects incorrect solutions of recorded problems. | Tested only |
-| The C interface gives the data of the caller to the checker without a change. | Tested only |
+| The C and C++ interfaces give the data of the caller to the checker without a change. | Tested only |
 | The library needs no external symbols. | Tested only |
 | Theorems 1, 2 and 3 in `docs/theory.md` are correct. | Proven on paper |
 
@@ -45,7 +46,8 @@ These claims depend on the following assumptions:
 - The processor does not replace subnormal numbers with zero. Some programs set this mode for speed, for example with
   `-ffast-math`.
 - An Ada caller obeys the preconditions. The compiled library does not check them.
-- A C caller obeys the [rules of the C interface](docs/c-interface.md#what-the-caller-must-do).
+- A C or C++ caller obeys the rules of the [C interface](docs/c-interface.md#what-the-caller-must-do) or the
+  [C++ interface](docs/cpp-interface.md#what-the-caller-must-do).
 
 ## Build
 

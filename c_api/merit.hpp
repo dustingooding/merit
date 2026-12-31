@@ -1,0 +1,284 @@
+// The C++ interface of merit, on top of merit.h. docs/cpp-interface.md describes it, and docs/problem.md defines the
+// problem and the solution. It needs C++20.
+
+#pragma once
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <vector>
+
+#include "merit.h"
+
+namespace merit {
+
+inline constexpr double infinite_limit = MERIT_INFINITE_LIMIT;
+inline constexpr std::int32_t no_index = MERIT_NO_INDEX;
+
+struct Shape
+{
+  std::size_t rows{};
+  std::size_t columns{};
+};
+
+// A view of a matrix that knows the order of its elements in memory. It does not own the elements.
+class Matrix
+{
+public:
+  // The elements of a row are adjacent, as in a C array.
+  [[nodiscard]] static constexpr auto by_rows(std::span<const double> elements, Shape shape) -> Matrix
+  {
+    return { elements, shape, true };
+  }
+  // The elements of a column are adjacent, as in Eigen and Fortran by default.
+  [[nodiscard]] static constexpr auto by_columns(std::span<const double> elements, Shape shape) -> Matrix
+  {
+    return { elements, shape, false };
+  }
+  [[nodiscard]] static constexpr auto empty() -> Matrix { return { {}, {}, true }; }
+
+  // The same elements, with rows and columns exchanged.
+  [[nodiscard]] constexpr auto transposed() const -> Matrix
+  {
+    return { elements_, { .rows = shape_.columns, .columns = shape_.rows }, not has_adjacent_rows_ };
+  }
+
+  // True if the matrix has this shape, and the number of its elements agrees with it.
+  [[nodiscard]] constexpr auto has_shape(Shape shape) const -> bool
+  {
+    const bool is_empty = shape.rows == 0 or shape.columns == 0;
+    return is_empty ? elements_.empty()
+                    : shape_.rows == shape.rows and shape_.columns == shape.columns
+                        and elements_.size() == shape.rows * shape.columns;
+  }
+
+  // The caller makes sure that the indexes are in the shape. They start at 0.
+  [[nodiscard]] constexpr auto at(std::size_t row, std::size_t column) const -> double
+  {
+    return elements_[has_adjacent_rows_ ? row * shape_.columns + column : column * shape_.rows + row];
+  }
+
+private:
+  constexpr Matrix(std::span<const double> elements, Shape shape, bool has_adjacent_rows)
+    : elements_{ elements }, shape_{ shape }, has_adjacent_rows_{ has_adjacent_rows }
+  {}
+
+  std::span<const double> elements_;
+  Shape shape_;
+  bool has_adjacent_rows_;
+};
+
+// lower <= first_coefficient * e[first] + second_coefficient * e[second] + slack_coefficient * s[slack] <= upper.
+// The expressions e are the inputs, then the forms.
+struct Row
+{
+  std::int32_t first{ no_index };// each row needs a first expression
+  double first_coefficient{};
+  std::int32_t second{ no_index };
+  double second_coefficient{};
+  std::int32_t slack{ no_index };
+  double slack_coefficient{};
+  double lower{ -infinite_limit };
+  double upper{ infinite_limit };
+};
+
+// Views of the data of the caller. The members with an initializer are optional. GCC and Clang warn if a designated
+// initializer omits another one (-Wextra).
+struct Problem
+{
+  double slack_weight;
+  Matrix hessian;// inputs x inputs. Only the lower triangle counts.
+  std::span<const double> gradient;
+  std::span<const double> input_lower;
+  std::span<const double> input_upper;
+  Matrix forms{ Matrix::empty() };// forms x inputs: each row of the matrix is a form
+  std::span<const Row> rows{};
+  // A number that the caller expects to be below the smallest eigenvalue of the Hessian, for example half of the
+  // smallest weight on its diagonal. The checker does not trust it.
+  double curvature_claim;
+};
+
+// Views of the data of the caller. The multipliers are in the order inputs, slacks, rows.
+struct Solution
+{
+  std::span<const double> inputs;
+  std::span<const double> slacks{};
+  std::span<const double> multipliers;
+};
+
+struct Tolerances
+{
+  double move{};// for Finding::largest_move
+  double distance{};// for Finding::distance()
+};
+
+struct Finding
+{
+  double residual_squared{};// at least the square of the Euclidean norm of the residual
+  double largest_move{};// at least the largest move of a limit
+  double curvature{};// at most the smallest eigenvalue of the Hessian. It can be negative.
+
+  // The value that the tolerance `distance` limits, for reports: this calculation has no margin for rounding.
+  [[nodiscard]] auto distance() const -> double
+  {
+    return curvature > 0.0 ? std::sqrt(residual_squared) / curvature : std::numeric_limits<double>::infinity();
+  }
+};
+
+// merit.h describes the values.
+enum class Status {
+  invalid_call = MERIT_INVALID_CALL,
+  accepted = MERIT_ACCEPTED,
+  out_of_tolerance = MERIT_OUT_OF_TOLERANCE,
+  invalid_data = MERIT_INVALID_DATA,
+  missing_limit = MERIT_MISSING_LIMIT,
+  too_large = MERIT_TOO_LARGE
+};
+
+struct [[nodiscard]] Result
+{
+  Status status{ Status::invalid_call };
+  std::optional<Finding> finding;// only for `accepted` and `out_of_tolerance`
+
+  [[nodiscard]] auto accepted() const -> bool { return status == Status::accepted; }
+};
+
+struct Sizes
+{
+  std::int32_t inputs{};
+  std::int32_t forms{};
+  std::int32_t slacks{};
+  std::int32_t rows{};
+};
+
+// Checks solutions of problems of one size.
+// - The constructor allocates all memory. verify() allocates nothing and does not throw.
+// - Each thread needs its own checker.
+class Checker
+{
+public:
+  // Throws std::invalid_argument if a size is negative or above MERIT_LARGEST_COUNT.
+  explicit Checker(Sizes sizes)
+    : sizes_{ sizes }, memory_((memory_size(sizes) + sizeof(double) - 1) / sizeof(double)),
+      hessian_(count(sizes.inputs) * count(sizes.inputs)), forms_(count(sizes.forms) * count(sizes.inputs)),
+      rows_(count(sizes.rows))
+  {}
+
+  // The status is `invalid_call` if a size of the data is not the size of the checker.
+  [[nodiscard]] auto verify(const Problem& problem, const Solution& solution, const Tolerances& tolerances) noexcept
+    -> Result
+  {
+    if (not has_memory() or not fits(problem) or not fits(solution)) { return {}; }
+    copy_hessian(problem.hessian);
+    copy_forms(problem.forms);
+    copy_rows(problem.rows);
+
+    const merit_problem c_problem{
+      .input_count = sizes_.inputs,
+      .form_count = sizes_.forms,
+      .slack_count = sizes_.slacks,
+      .row_count = sizes_.rows,
+      .slack_weight = problem.slack_weight,
+      .hessian = hessian_.data(),
+      .gradient = problem.gradient.data(),
+      .input_lower = problem.input_lower.data(),
+      .input_upper = problem.input_upper.data(),
+      .forms = forms_.data(),
+      .rows = rows_.data(),
+    };
+    const merit_solution c_solution{ .inputs = solution.inputs.data(),
+      .slacks = solution.slacks.data(),
+      .multipliers = solution.multipliers.data() };
+    const merit_tolerances c_tolerances{ .move = tolerances.move, .distance = tolerances.distance };
+    merit_finding finding{};
+    const auto status = static_cast<Status>(merit_verify(&c_problem,
+      &c_solution,
+      problem.curvature_claim,
+      &c_tolerances,
+      memory_.data(),
+      memory_.size() * sizeof(double),
+      &finding));
+
+    if (status != Status::accepted and status != Status::out_of_tolerance) {
+      return { .status = status, .finding = {} };
+    }
+    return { .status = status,
+      .finding = Finding{ .residual_squared = finding.residual_squared,
+        .largest_move = finding.largest_move,
+        .curvature = finding.curvature } };
+  }
+
+private:
+  static constexpr auto count(std::int32_t size) -> std::size_t { return static_cast<std::size_t>(size); }
+
+  static auto memory_size(Sizes sizes) -> std::size_t
+  {
+    const std::size_t bytes = merit_memory_size(sizes.inputs, sizes.forms, sizes.slacks, sizes.rows);
+    if (bytes == 0) { throw std::invalid_argument{ "merit::Checker: a size is outside the range" }; }
+    return bytes;
+  }
+
+  // False after a move from this checker.
+  [[nodiscard]] auto has_memory() const -> bool { return not memory_.empty(); }
+
+  [[nodiscard]] auto fits(const Problem& problem) const -> bool
+  {
+    const std::size_t inputs = count(sizes_.inputs);
+    return problem.hessian.has_shape({ .rows = inputs, .columns = inputs }) and problem.gradient.size() == inputs
+           and problem.input_lower.size() == inputs and problem.input_upper.size() == inputs
+           and problem.forms.has_shape({ .rows = count(sizes_.forms), .columns = inputs })
+           and problem.rows.size() == count(sizes_.rows);
+  }
+
+  [[nodiscard]] auto fits(const Solution& solution) const -> bool
+  {
+    return solution.inputs.size() == count(sizes_.inputs) and solution.slacks.size() == count(sizes_.slacks)
+           and solution.multipliers.size() == count(sizes_.inputs) + count(sizes_.slacks) + count(sizes_.rows);
+  }
+
+  void copy_hessian(const Matrix& hessian)
+  {
+    const std::size_t inputs = count(sizes_.inputs);
+    for (std::size_t row = 0; row < inputs; ++row) {
+      for (std::size_t column = 0; column <= row; ++column) {
+        hessian_[row * inputs + column] = hessian.at(row, column);
+      }
+    }
+  }
+
+  void copy_forms(const Matrix& forms)
+  {
+    const std::size_t inputs = count(sizes_.inputs);
+    for (std::size_t form = 0; form < count(sizes_.forms); ++form) {
+      for (std::size_t input = 0; input < inputs; ++input) { forms_[form * inputs + input] = forms.at(form, input); }
+    }
+  }
+
+  void copy_rows(std::span<const Row> rows)
+  {
+    for (std::size_t index = 0; index < rows.size(); ++index) {
+      const Row& row = rows[index];
+      rows_[index] = { .first = row.first,
+        .second = row.second,
+        .slack = row.slack,
+        .first_coefficient = row.first_coefficient,
+        .second_coefficient = row.second_coefficient,
+        .slack_coefficient = row.slack_coefficient,
+        .lower = row.lower,
+        .upper = row.upper };
+    }
+  }
+
+  Sizes sizes_;
+  std::vector<double> memory_;
+  // The data in the layout of the C interface.
+  std::vector<double> hessian_;
+  std::vector<double> forms_;
+  std::vector<merit_row> rows_;
+};
+
+}// namespace merit

@@ -2,7 +2,7 @@
 
 ## Tools
 
-The build needs CMake 3.25 or later, Make, a C compiler for the tests, and these Ada tools:
+The build needs CMake 3.25 or later, Make, a C and a C++20 compiler for the tests, and these Ada tools:
 
 | Tool | Version |
 |---|---|
@@ -74,9 +74,10 @@ these 45. [problem.md](problem.md) describes the layout of the file. The tool `r
 | Path | Content |
 |---|---|
 | `src/` | The library |
-| `c_api/` | The C header and the C interface |
+| `c_api/` | The C and C++ headers, and the C interface |
 | `tests/` | The tests, a separate Alire crate |
 | `tests/c/` | The tests of the C interface from C |
+| `tests/cpp/` | The tests of the C++ interface |
 | `tests/recorded/` | The tests with recorded problems, which need HDF5 |
 | `docs/` | The documentation. GitHub Pages publishes it from `main`. |
 | `gpr/` | The SPARKlib project for CMake builds |
