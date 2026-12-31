@@ -16,6 +16,9 @@ The build needs CMake 3.25 or later, Make, and these Ada tools:
 alr install gnat_native=16.1.0 gprbuild=26.0.1 gnatprove=16.1.0
 ```
 
+The tests with recorded problems need the HDF5 C library. On Ubuntu, install the package `libhdf5-dev`. To build
+without these tests, configure with `-DMERIT_RECORDED_TESTS=OFF`. The library itself does not use HDF5.
+
 CMake looks in `~/.alire/bin` first, then on the `PATH`. Do not add `~/.alire/bin` to the `PATH`: it also contains
 `gcc` and `g++`, which would replace the system compilers.
 
@@ -29,7 +32,8 @@ CMake looks in `~/.alire/bin` first, then on the `PATH`. Do not add `~/.alire/bi
 | `ctest --preset=unit` | Runs the tests only. |
 | `ctest --preset=proof` | Runs the proof only. |
 
-The proof fails if GNATprove cannot prove a check.
+The proof fails if GNATprove cannot prove a check. The first proof takes approximately 15 minutes. After a change, GNATprove
+uses the results of the checks that did not change.
 
 Ada projects can also use `merit` as an Alire crate. To build the crate and its tests, run `alr build` in `tests/`.
 
@@ -40,6 +44,12 @@ Ada projects can also use `merit` as an Alire crate. To build the crate and its 
 3. Write the body.
 4. Change the body in ways that make it incorrect. Make sure that the proof fails each time.
 
+## Recorded problems
+
+`tests/recorded/data/recorded.h5` contains 96 problems of the vehicle controller in `ugv-nav`, with the solutions of the
+solver DAQP. The solver stopped at its iteration limit for 45 of them. The checker must accept the other 51 and reject
+these 45. [problem.md](problem.md) describes the layout of the file. The tool `record_qps` in `ugv-nav` writes it.
+
 ## Rules for the library code
 
 - All code in `src/` is in SPARK.
@@ -47,7 +57,17 @@ Ada projects can also use `merit` as an Alire crate. To build the crate and its 
   `no_external_symbols` checks the last rule.
 - `merit.adc` prohibits `pragma Assume` and `pragma Annotate`, because they can hide a check that is not proven.
 - `-ffp-contract=off` prevents fused operations. The proof assumes that each operation rounds.
+- `-fno-tree-loop-distribute-patterns` prevents calls of `memset` and `memcpy`.
 - `-gnatp` removes the run-time checks. The proof shows that they cannot fail.
+
+## Rules for the proofs
+
+- If the provers need too much time, do not increase the time limit. Decrease the number of facts that they see. The
+  package `Merit.Factor_Facts` hides definitions in its body for this reason.
+- A quantified condition that a subprogram only passes on must be a function with a postcondition, and not an
+  expression function.
+- The provers do not find the relation between a record component and an array parameter. Pass an array as a parameter
+  of its own if a quantified postcondition contains it.
 
 ## Files
 
@@ -55,6 +75,7 @@ Ada projects can also use `merit` as an Alire crate. To build the crate and its 
 |---|---|
 | `src/` | The library |
 | `tests/` | The tests, a separate Alire crate |
+| `tests/recorded/` | The tests with recorded problems, which need HDF5 |
 | `docs/` | The documentation. GitHub Pages publishes it from `main`. |
 | `gpr/` | The SPARKlib project for CMake builds |
 | `merit.gpr`, `merit.adc` | The project file and the language restrictions |

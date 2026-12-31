@@ -3,8 +3,8 @@
 `merit` is a library for real-time control, written in Ada/SPARK. It will solve strictly convex quadratic programs
 (QPs) and check each solution with proven code.
 
-**Status: in development. Do not use it yet.** The library contains only the rounding arithmetic. The checker and the
-solver do not exist yet.
+**Status: in development. Do not use it yet.** The checker works. It has no C interface yet. The solver does not exist
+yet.
 
 ## Design
 
@@ -19,17 +19,21 @@ These values bound the error of the solution. [docs/theory.md](docs/theory.md) g
 The checker also uses floating-point arithmetic, so it calculates intervals that contain the exact values.
 [docs/rounding.md](docs/rounding.md) describes the method.
 
+[docs/problem.md](docs/problem.md) defines the problem and the solution.
+
 The library does not allocate memory, does not raise exceptions, and does not use the Ada run-time library.
 
 ## Assurance
 
 | Claim | Evidence |
 |---|---|
-| `Merit.Enclosures` has no run-time errors. | Proven by GNATprove |
-| The interval of a sum of products contains the exact value. | Proven by GNATprove, and tested against rational arithmetic |
-| The interval is narrow. | Tested only |
+| The library has no run-time errors, for any bits in the problem and the solution. | Proven by GNATprove |
+| The measured residual and the measured change of the limits are not below the exact values. | Proven by GNATprove, and tested against rational arithmetic |
+| The deviation of the factorization from the Hessian is within the bound that theorem 3 needs. | Proven by GNATprove |
+| The measured values are near the exact values. | Tested only |
+| The checker accepts correct solutions and rejects incorrect solutions of recorded problems. | Tested only |
 | The library needs no external symbols. | Tested only |
-| Theorems 1 and 2 in `docs/theory.md` are correct. | Proven on paper |
+| Theorems 1, 2 and 3 in `docs/theory.md` are correct. | Proven on paper |
 
 These claims depend on the following assumptions:
 
