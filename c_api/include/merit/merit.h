@@ -90,6 +90,46 @@ merit_status merit_verify(const merit_problem *problem, const merit_solution *so
                           const merit_tolerances *tolerances, void *memory, size_t memory_size,
                           merit_finding *finding);
 
+/* The arrays of a solution that merit_solve writes */
+typedef struct merit_answer {
+  double *inputs;      /* input_count. Output only. */
+  double *slacks;      /* slack_count. Output only. */
+  double *multipliers; /* input_count + slack_count + row_count, in this order. Input: the start. Output: the result. */
+} merit_answer;
+
+typedef struct merit_solver_limits {
+  int32_t max_iterations; /* Not negative */
+  double violation;       /* The largest violation of a limit that the solver leaves. Not negative. */
+} merit_solver_limits;
+
+/* The opinion of the solver, not a proof. Give each answer to merit_verify. */
+typedef enum merit_solver_status {
+  MERIT_SOLVER_INVALID_CALL = 0,    /* A pointer, a count or the memory is not valid. */
+  MERIT_SOLVER_SOLVED = 1,          /* The answer is the solution. */
+  MERIT_SOLVER_ITERATION_LIMIT = 2, /* The solver stopped after max_iterations. */
+  MERIT_SOLVER_INFEASIBLE = 3,      /* The limits contradict each other. */
+  MERIT_SOLVER_NOT_CONVEX = 4,      /* The Hessian is not positive definite, or the slack weight is not above zero. */
+  MERIT_SOLVER_INVALID_DATA = 5,    /* A number or an index of the problem or the solver limits is not valid. */
+  MERIT_SOLVER_TOO_LARGE = 6        /* An intermediate value is too large for the arithmetic. */
+} merit_solver_status;
+
+/* The number of bytes that merit_solve needs for a problem of this size. 0 if a count is not valid. */
+size_t merit_solver_memory_size(int32_t input_count, int32_t form_count, int32_t slack_count, int32_t row_count);
+
+/* Solves the problem. docs/solver.md describes the method.
+ *
+ * answer: the multipliers are the start. Zeros give a cold start, and the multipliers of a similar problem give a warm
+ * start. A start with an invalid number is a cold start. The function writes all arrays, also if the problem is not
+ * solved, but not if the result is MERIT_SOLVER_INVALID_CALL.
+ * memory: as for merit_verify, but at least merit_solver_memory_size bytes. The arrays of the answer must not overlap
+ * the other arguments.
+ * iterations: the number of iterations. Not written if the result is MERIT_SOLVER_INVALID_CALL.
+ *
+ * The function keeps no state. Threads can call it at the same time, each with its own memory. */
+merit_solver_status merit_solve(const merit_problem *problem, const merit_answer *answer,
+                                const merit_solver_limits *limits, void *memory, size_t memory_size,
+                                int32_t *iterations);
+
 #ifdef __cplusplus
 }
 #endif

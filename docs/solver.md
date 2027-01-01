@@ -20,6 +20,8 @@ and Axehill [2]. The code is not a port of an existing solver.
 2. Call `Solve`.
 3. Give `Answer` to `Merit.Checker.Verify`. Use the solution only if the checker accepts it.
 
+The [C interface](c-interface.md#solve) and the [C++ interface](cpp-interface.md) use the same steps.
+
 | Status | Meaning | Content of `Answer` |
 |---|---|---|
 | `Solved` | No limit outside the working set is violated by more than `Violation`. The others can have rounding errors. | The solution |

@@ -1,9 +1,9 @@
 # C++ interface
 
-C++20 programs use the checker with the header
+C++20 programs use the solver and the checker with the header
 [`merit/merit.hpp`](https://github.com/dustingooding/merit/blob/main/c_api/include/merit/merit.hpp). It contains no
 raw pointers and has no dependencies. [problem.md](problem.md) defines the problem and the solution.
-[theory.md](theory.md#acceptance) shows what acceptance means.
+[solver.md](solver.md) describes the solver, and [theory.md](theory.md#acceptance) shows what acceptance means.
 
 [c-interface.md](c-interface.md#add-merit-to-a-cmake-project) shows how to add `merit` to a CMake project.
 
@@ -12,8 +12,13 @@ raw pointers and has no dependencies. [problem.md](problem.md) defines the probl
 ```cpp
 #include "merit/merit.hpp"
 
-// Once, before the control loop starts. The constructor allocates all memory.
-merit::Checker checker{ { .inputs = 60, .forms = 91, .slacks = 90, .rows = 1049 } };
+// Once, before the control loop starts. The constructors allocate all memory.
+const merit::Sizes sizes{ .inputs = 60, .forms = 91, .slacks = 90, .rows = 1049 };
+merit::Solver solver{ sizes };
+merit::Checker checker{ sizes };
+std::vector<double> inputs(60);
+std::vector<double> slacks(90);
+std::vector<double> multipliers(60 + 90 + 1049); // zeros: the first start is cold
 
 // In the control loop. This allocates nothing and does not throw.
 const merit::Problem problem{
@@ -26,23 +31,30 @@ const merit::Problem problem{
   .rows = rows, // a contiguous range of merit::Row, for example a std::vector
   .curvature_claim = 0.05,
 };
-const merit::Solution solution{ .inputs = inputs, .slacks = slacks, .multipliers = multipliers };
-const merit::Result result = checker.verify(problem, solution, { .move = 1e-5, .distance = 1e-6 });
+const merit::Answer answer{ .inputs = inputs, .slacks = slacks, .multipliers = multipliers };
+const merit::SolverResult solved = solver.solve(problem, answer, { .max_iterations = 500, .violation = 1e-7 });
+const merit::Result result = checker.verify(problem, answer, { .move = 1e-5, .distance = 1e-6 });
 if (not result.accepted()) {
-  // Do not use the solution. result.status and result.finding show the reason.
+  // Do not use the solution. solved.status, result.status and result.finding show the reason.
 }
 ```
 
-`curvature_claim` is the number `c` in [theory.md](theory.md#calculation-of-the-eigenvalue-bound).
-If it is above the smallest eigenvalue, the checker can reject correct solutions. If the weights of the problem can
-change, calculate the claim from the weights. Do not use a constant.
+`solve` reads the start from `multipliers`, and writes all arrays of the answer. Thus each solve in this example starts
+from the answer before. To get a cold start, set the multipliers to zero.
 
-[problem.md](problem.md#solution) describes small multipliers with the wrong sign, which cause the status
-`missing_limit`.
+The checker also accepts the solution of a different solver. `merit::Solution` contains views of constant data for this
+purpose.
+
+`curvature_claim` is the number `c` in [theory.md](theory.md#calculation-of-the-eigenvalue-bound).
+The solver does not use it. If it is above the smallest eigenvalue, the checker can reject correct solutions. If the
+weights of the problem can change, calculate the claim from the weights. Do not use a constant.
+
+A different solver can return small multipliers with the wrong sign, which cause the status `missing_limit`.
+[problem.md](problem.md#solution) describes them.
 
 ## Matrices
 
-The type `merit::Matrix` contains the order of the elements in memory. The checker accepts both orders.
+The type `merit::Matrix` contains the order of the elements in memory. The solver and the checker accept both orders.
 
 | Function | Elements that are adjacent in memory |
 |---|---|
@@ -70,19 +82,24 @@ auto view(const Eigen::PlainObjectBase<Derived>& matrix) -> merit::Matrix
 
 ## Results
 
-`merit::Status` has the values of the [C interface](c-interface.md#functions). `Result::finding` is empty if the
+`merit::SolverStatus` and `merit::Status` have the values of the C interface for [`merit_solve`](c-interface.md#solve)
+and [`merit_verify`](c-interface.md#verify). `SolverResult::solved()` is the opinion of the solver, not a proof.
+Only `Result::accepted()` shows that a solution meets the tolerances.
+
+`Result::finding` is empty if the
 measured values have no meaning. `Finding::distance()` gives the value that the tolerance `distance` limits.
 
-`verify` returns `Status::invalid_call` if the size of an array or a matrix is not the size of the checker. It does not
-read the data in this case.
+If the size of an array or a matrix is not the size of the solver or the checker, the status is `invalid_call`. The
+functions do not read or write the data in this case.
 
 ## Cost
 
-`Checker` gives a matrix with adjacent rows to the C interface without a copy. It copies a matrix with adjacent columns,
-and the rows of the problem, to the layout of the C interface. This table has the cost for a problem with 60 inputs, 91
-forms, 90 slacks and 1,049 rows. The check takes approximately 1.3 million instructions more.
+`Solver` and `Checker` give a matrix with adjacent rows to the C interface without a copy. They copy a matrix with
+adjacent columns, and the rows of the problem, to the layout of the C interface. This table has the cost of one call
+for a problem with 60 inputs, 91 forms, 90 slacks and 1,049 rows. The cost of the
+[C interface](c-interface.md#memory) is not in the table.
 
-| Hessian | Forms | Instructions of `Checker` |
+| Hessian | Forms | Instructions of `Solver` or `Checker` |
 |---|---|---|
 | `by_rows` | `by_rows` | 18,000 |
 | `by_columns` | `by_rows`, or `by_columns` with `transposed()` | 30,000 |
@@ -92,7 +109,8 @@ forms, 90 slacks and 1,049 rows. The check takes approximately 1.3 million instr
 
 The headers and the C interface are not in SPARK. The caller must make sure that:
 
-- the data exists until `verify` returns, and no other thread changes it during the call
-- each thread has its own checker
+- the data exists until `solve` or `verify` returns, and no other thread changes it during the call
+- each thread has its own solver and its own checker
+- the arrays of the answer do not overlap the other data
 - the stated order of each matrix is correct
 - the processor rounds to nearest, and does not replace subnormal numbers with zero

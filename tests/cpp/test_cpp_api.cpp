@@ -1,6 +1,9 @@
-// Tests of the C++ interface: the order of the matrices, the sizes, the results and the memory.
+// Tests of the C++ interface of the checker and the solver: the order of the matrices, the sizes, the results and the
+// memory.
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -56,6 +59,13 @@ static_assert(not std::is_convertible_v<merit::Status, bool>);
 static_assert(merit::Row{}.second == merit::no_index and merit::Row{}.slack == merit::no_index);
 static_assert(noexcept(
   std::declval<merit::Checker&>().verify(std::declval<merit::Problem>(), std::declval<merit::Solution>(), {})));
+
+static_assert(not std::is_convertible_v<merit::SolverStatus, bool>);
+static_assert(
+  noexcept(std::declval<merit::Solver&>().solve(std::declval<merit::Problem>(), std::declval<merit::Answer>(), {})));
+// The data of a solution can be constant, but the solver writes its answer.
+static_assert(std::is_convertible_v<merit::Answer, merit::Solution>);
+static_assert(not std::is_convertible_v<merit::Solution, merit::Answer>);
 
 // A problem with a known optimum at u = (1, 2), s = 0.5. The first input and both rows are at their upper limits. The
 // rows use only the first form. The entry of the Hessian above the diagonal is not a number.
@@ -261,6 +271,155 @@ void test_problem_without_rows()
     "a problem needs no forms, slacks and rows");
 }
 
+// The arrays for the solver. They start with zeros, so the start is cold.
+struct Run
+{
+  std::array<double, 2> inputs{};
+  std::array<double, 1> slacks{};
+  std::array<double, 5> multipliers{};
+
+  [[nodiscard]] auto answer() -> merit::Answer
+  {
+    return { .inputs = inputs, .slacks = slacks, .multipliers = multipliers };
+  }
+};
+
+constexpr merit::SolverLimits solver_limits{ .max_iterations = 100, .violation = 1e-10 };
+
+template<std::size_t count>
+auto are_near(const std::array<double, count>& left, const std::array<double, count>& right) -> bool
+{
+  return std::ranges::equal(left, right, [](double one, double other) { return std::abs(one - other) < 1e-12; });
+}
+
+void test_solve_then_verify()
+{
+  const Example example;
+  Run run;
+  merit::Solver solver{ sizes };
+  auto result = solver.solve(example.problem(), run.answer(), solver_limits);
+  check(result.solved() and result.status == merit::SolverStatus::solved, "the example is solved");
+  check(result.iterations > 1, "a cold start needs more than one iteration");
+  check(are_near(run.inputs, example.inputs) and are_near(run.slacks, example.slacks)
+          and are_near(run.multipliers, example.multipliers),
+    "the solver finds the known optimum");
+  check(merit::Checker{ sizes }.verify(example.problem(), run.answer(), example.tolerances).accepted(),
+    "the checker accepts the answer of the solver");
+
+  result = solver.solve(example.problem(), run.answer(), solver_limits);
+  check(result.solved() and result.iterations == 1, "a start at the solution needs one iteration");
+  check(not merit::SolverResult{}.solved(), "a result without a solve is not solved");
+}
+
+void test_solver_matrix_orders()
+{
+  const Example example;
+  merit::Solver solver{ sizes };
+  const auto solves = [&](const merit::Problem& problem) {
+    Run run;
+    return solver.solve(problem, run.answer(), solver_limits).solved() and are_near(run.inputs, example.inputs);
+  };
+  auto problem = example.problem();
+  problem.hessian = merit::Matrix::by_columns(example.hessian_by_columns, square);
+  check(solves(problem), "the solver uses a Hessian by columns");
+  problem = example.problem();
+  problem.forms = merit::Matrix::by_columns(example.forms_by_columns, { .rows = 3, .columns = 2 });
+  check(solves(problem), "the solver uses forms by columns");
+  problem.forms = merit::Matrix::by_columns(example.forms_by_rows, { .rows = 2, .columns = 3 }).transposed();
+  check(solves(problem), "the solver uses transposed forms");
+}
+
+void test_solver_sizes()
+{
+  const Example example;
+  merit::Solver solver{ sizes };
+  Run run;
+  run.inputs = { 7.0, 7.0 };
+  const auto finds = [&](const merit::Problem& problem, const merit::Answer& answer, std::string_view behavior) {
+    const auto result = solver.solve(problem, answer, solver_limits);
+    check(result.status == merit::SolverStatus::invalid_call and result.iterations == 0, behavior);
+  };
+  auto problem = example.problem();
+  problem.gradient = problem.gradient.first(1);
+  finds(problem, run.answer(), "the solver finds a short gradient");
+  problem = example.problem();
+  problem.rows = problem.rows.first(1);
+  finds(problem, run.answer(), "the solver finds a missing row");
+
+  auto answer = run.answer();
+  answer.inputs = answer.inputs.first(1);
+  finds(example.problem(), answer, "the solver finds a missing input");
+  answer = run.answer();
+  answer.slacks = {};
+  finds(example.problem(), answer, "the solver finds a missing slack");
+  answer = run.answer();
+  answer.multipliers = answer.multipliers.first(4);
+  finds(example.problem(), answer, "the solver finds a missing multiplier");
+  check(run.inputs[0] == 7.0 and run.inputs[1] == 7.0, "an invalid call does not write the answer");
+
+  for (const merit::Sizes wrong : { merit::Sizes{ .inputs = -1 }, merit::Sizes{ .rows = MERIT_LARGEST_COUNT + 1 } }) {
+    bool has_thrown = false;
+    try {
+      const merit::Solver impossible{ wrong };
+    } catch (const std::invalid_argument&) {
+      has_thrown = true;
+    }
+    check(has_thrown, "a solver of an invalid size cannot exist");
+  }
+}
+
+void test_solver_statuses()
+{
+  const auto expect = [](const Example& example, merit::SolverLimits limits, merit::SolverStatus expected,
+                        std::string_view behavior) {
+    Run run;
+    const auto result = merit::Solver{ sizes }.solve(example.problem(), run.answer(), limits);
+    check(result.status == expected and not result.solved(), behavior);
+  };
+  expect({}, { .max_iterations = 1, .violation = 1e-10 }, merit::SolverStatus::iteration_limit,
+    "the solver stops at the iteration limit");
+  expect({}, { .max_iterations = -1, .violation = 1e-10 }, merit::SolverStatus::invalid_data,
+    "a negative iteration limit is invalid data");
+  expect({}, { .max_iterations = 100, .violation = -1.0 }, merit::SolverStatus::invalid_data,
+    "a negative violation is invalid data");
+
+  Example example;
+  example.input_lower[0] = 1.5;
+  expect(example, solver_limits, merit::SolverStatus::infeasible, "contradicting limits are infeasible");
+  example = {};
+  example.hessian_by_rows[0] = -2.0;
+  expect(example, solver_limits, merit::SolverStatus::not_convex, "a Hessian that is not positive definite is found");
+  example = {};
+  example.gradient[0] = not_a_number;
+  expect(example, solver_limits, merit::SolverStatus::invalid_data, "the solver finds invalid data");
+  example = {};
+  example.hessian_by_rows = { 1e-6, 0.0, 0.0, 3.0 };
+  example.gradient[0] = 1e30;
+  expect(example, solver_limits, merit::SolverStatus::too_large, "the solver finds a value that is too large");
+}
+
+void test_solver_memory()
+{
+  const Example example;
+  Run run;
+  merit::Solver solver{ sizes };
+  auto problem = example.problem();
+  problem.hessian = merit::Matrix::by_columns(example.hessian_by_columns, square);
+  const int before = allocations;
+  bool all_solved = true;
+  for (int round = 0; round < 3; ++round) {
+    all_solved = all_solved and solver.solve(problem, run.answer(), solver_limits).solved();
+  }
+  check(allocations == before, "a solve allocates no memory");
+  check(all_solved, "one solver can solve many times");
+
+  merit::Solver target{ std::move(solver) };
+  check(target.solve(problem, run.answer(), solver_limits).solved(), "a solver can move");
+  // NOLINTNEXTLINE(bugprone-use-after-move): the solver must be safe
+  check(solver.solve(problem, run.answer(), solver_limits).status == merit::SolverStatus::invalid_call,
+    "a solver without memory solves nothing");
+}
+
 }// namespace
 
 auto main() -> int
@@ -271,6 +430,11 @@ auto main() -> int
   test_rejections();
   test_memory();
   test_problem_without_rows();
+  test_solve_then_verify();
+  test_solver_matrix_orders();
+  test_solver_sizes();
+  test_solver_statuses();
+  test_solver_memory();
   if (failures == 0) { std::cout << "All checks passed\n"; }
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
