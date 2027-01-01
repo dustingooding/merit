@@ -12,7 +12,12 @@
 #include <utility>
 #include <vector>
 
-#include "merit.hpp"
+#include "merit/merit.hpp"
+
+// A program can have a merit.hpp or a merit.h of its own.
+#if __has_include("merit.hpp") or __has_include("merit.h")
+#error "The headers of merit must be in the directory merit/ only"
+#endif
 
 namespace {
 int failures = 0;

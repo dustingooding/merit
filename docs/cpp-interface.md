@@ -1,16 +1,16 @@
 # C++ interface
 
 C++20 programs use the checker with the header
-[`merit.hpp`](https://github.com/dustingooding/merit/blob/main/c_api/merit.hpp). It contains no raw pointers and has no
-dependencies. [problem.md](problem.md) defines the problem and the solution. [theory.md](theory.md#acceptance) shows what
-acceptance means.
+[`merit/merit.hpp`](https://github.com/dustingooding/merit/blob/main/c_api/include/merit/merit.hpp). It contains no
+raw pointers and has no dependencies. [problem.md](problem.md) defines the problem and the solution.
+[theory.md](theory.md#acceptance) shows what acceptance means.
 
 [c-interface.md](c-interface.md#add-merit-to-a-cmake-project) shows how to add `merit` to a CMake project.
 
 ## Example
 
 ```cpp
-#include "merit.hpp"
+#include "merit/merit.hpp"
 
 // Once, before the control loop starts. The constructor allocates all memory.
 merit::Checker checker{ { .inputs = 60, .forms = 91, .slacks = 90, .rows = 1049 } };

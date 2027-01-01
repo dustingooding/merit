@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "merit.h"
+#include "merit/merit.h"
 
 static int failures = 0;
 

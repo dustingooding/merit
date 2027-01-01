@@ -25,7 +25,7 @@ add_custom_target(merit ALL
 add_library(merit::merit STATIC IMPORTED GLOBAL)
 set_target_properties(merit::merit PROPERTIES
   IMPORTED_LOCATION ${library_file}
-  INTERFACE_INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/c_api)
+  INTERFACE_INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/c_api/include)
 add_dependencies(merit::merit merit)
 
 # A project that uses merit with FetchContent gets the library only.

@@ -4,7 +4,7 @@ with Merit.Checker;
 with Merit.Enclosures;
 with Merit.Problems;
 
---  The C interface of the checker. merit.h describes the functions and the types.
+--  The C interface of the checker. merit/merit.h describes the functions and the types.
 --
 --  This package is not in SPARK, because it uses the addresses that a C program gives. It examines the preconditions of
 --  Merit.Checker.Verify that the types of C cannot state, copies the data, and calls Verify.

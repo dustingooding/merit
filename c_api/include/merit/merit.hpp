@@ -1,5 +1,5 @@
-// The C++ interface of merit, on top of merit.h. docs/cpp-interface.md describes it, and docs/problem.md defines the
-// problem and the solution. It needs C++20.
+// The C++ interface of merit, on top of merit/merit.h. docs/cpp-interface.md describes it, and docs/problem.md defines
+// the problem and the solution. It needs C++20.
 
 #pragma once
 
@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "merit.h"
+#include "merit/merit.h"
 
 namespace merit {
 
@@ -132,7 +132,7 @@ struct Finding
   }
 };
 
-// merit.h describes the values.
+// merit/merit.h describes the values.
 enum class Status {
   invalid_call = MERIT_INVALID_CALL,
   accepted = MERIT_ACCEPTED,
