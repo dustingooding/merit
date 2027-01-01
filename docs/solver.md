@@ -3,6 +3,13 @@
 `Merit.Solver` solves the QP that [problem.md](problem.md) defines. This document describes the method. The solver is
 not proven correct: `Merit.Checker` decides if a solution is accepted.
 
+GNATprove proves these properties of `Solve`, for any bits in the problem, the limits of the solver and the start:
+
+- It has no run-time errors.
+- It stops after at most `Max_Iterations` iterations.
+- Each number in the answer is valid.
+- Each multiplier that is not zero belongs to a limit that exists. So the checker does not return `Missing_Limit`.
+
 The method is the dual active-set method of Goldfarb and Idnani [1], in the least-distance form of Arnström, Bemporad
 and Axehill [2]. The code is not a port of an existing solver.
 
@@ -15,7 +22,7 @@ and Axehill [2]. The code is not a port of an existing solver.
 
 | Status | Meaning | Content of `Answer` |
 |---|---|---|
-| `Solved` | No limit is violated by more than `Violation`. | The solution |
+| `Solved` | No limit outside the working set is violated by more than `Violation`. The others can have rounding errors. | The solution |
 | `Iteration_Limit` | The solver stopped after `Max_Iterations`. | The last complete point |
 | `Infeasible` | The limits contradict each other. | The last complete point |
 | `Not_Convex` | The Hessian is not positive definite, or the slack weight is not more than zero. | Zeros |

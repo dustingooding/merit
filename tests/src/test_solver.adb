@@ -353,6 +353,73 @@ procedure Test_Solver is
       Try ("the complete problem");
    end Test_Extreme_Values;
 
+   --  The solver must not replace a value that is too large by the largest number.
+   procedure Test_Too_Large_Values is
+      Given : Problem := One_Input (-Infinite, Infinite);
+   begin
+      Given.Hessian := [[2.0 ** (-20)]];
+      Given.Gradient := [Largest_Factor];
+      Expect_Status (Given, Too_Large, "a gradient that is too large for the Hessian");
+      --  The row needs the slack 2 ** 110.
+      Expect_Status
+        ((Input_Count  => 1,
+          Form_Count   => 0,
+          Slack_Count  => 1,
+          Row_Count    => 1,
+          Slack_Weight => 2.0 ** (-40),
+          Hessian      => [[2.0]],
+          Gradient     => [0.0],
+          Input_Lower  => [-1.0],
+          Input_Upper  => [1.0],
+          Forms        => [1 .. 0 => [1 .. 1 => 0.0]],
+          Rows         => [(0, No_Index, 0, 0.0, 0.0, 2.0 ** (-20), 2.0 ** 90, Infinite)]),
+         Too_Large,
+         "a slack that is too large");
+   end Test_Too_Large_Values;
+
+   --  Rows that are the difference of two almost equal forms
+   procedure Test_Cancellation is
+      function Difference (Forms : Matrix; Item : Row) return Problem
+      is (Input_Count  => 2,
+          Form_Count   => 2,
+          Slack_Count  => 0,
+          Row_Count    => 1,
+          Slack_Weight => 1.0,
+          Hessian      => [[2.0, 0.0], [0.0, 2.0]],
+          Gradient     => [-2.0, -2.0],
+          Input_Lower  => [-10.0, -10.0],
+          Input_Upper  => [10.0, 10.0],
+          Forms        => Forms,
+          Rows         => [Item]);
+
+      Given  : constant Problem :=
+        Difference ([[1.0, 1.0], [1.0, 1.0 + 1.0E-9]], (3, 2, No_Index, 1.0E6, -1.0E6, 0.0, -Infinite, 0.5E-3));
+      Answer : Solution := Cold_Start (Given);
+      Result : Outcome_Report;
+   begin
+      Solve (Given, Answer, Result);
+      Check (Result.Status = Solved, "a row with a short direction is solved");
+      Check (Is_Near (Answer.Inputs, [1.0, 0.5], 1.0E-3), "a row with a short direction limits the input");
+      Expect_Status
+        (Difference ([[0.1, 0.7], [0.3, 2.1]], (2, 3, No_Index, 3.0, -1.0, 0.0, 1.0, 2.0)),
+         Infeasible,
+         "a direction that is only rounding error");
+   end Test_Cancellation;
+
+   --  The rounding error at the limit is larger than the permitted violation.
+   procedure Test_Large_Limit is
+      Limit  : constant := 1.0E12 / 3.0;
+      Given  : Problem := One_Input (-Infinite, Limit);
+      Answer : Solution := Cold_Start (Given);
+      Result : Outcome_Report;
+   begin
+      Given.Hessian := [[0.3]];
+      Given.Gradient := [-1.0E12];
+      Solve (Given, Answer, Result, (100, 0.0));
+      Check (Result.Status = Solved, "a rounding error at an active limit is not a violation");
+      Check (Is_Near (Answer.Inputs, [Limit], 1.0E-2), "the input is at its large limit");
+   end Test_Large_Limit;
+
    procedure Test_Empty_Problem is
       Given : constant Problem :=
         (Input_Count  => 0,
@@ -448,6 +515,9 @@ begin
    Test_Invalid_Data;
    Test_Limits_Of_Solver;
    Test_Extreme_Values;
+   Test_Too_Large_Values;
+   Test_Cancellation;
+   Test_Large_Limit;
    Test_Empty_Problem;
    Test_Random_Problems (Inputs => 2, Forms => 1, Slacks => 1, Rows => 3);
    Test_Random_Problems (Inputs => 5, Forms => 4, Slacks => 3, Rows => 12);

@@ -24,18 +24,21 @@ package Merit.Least_Distance with SPARK_Mode is
       Slack_Distance : Factor;                               --  Its reciprocal
    end record;
 
+   procedure Clear (Item : out Transformation)
+   with Global => null, Post => (for all Width of Item.Widths => Width = 0);
+
    type Outcome is (Transformed, Not_Convex, Too_Large);
 
-   --  Sums is memory for the calculation.
+   --  Result must be clear. Sums is memory for the calculation.
    procedure Transform
-     (Given : Problem; Result : out Transformation; Sums : in out Total_Vector; Status : out Outcome)
+     (Given : Problem; Result : in out Transformation; Sums : in out Accumulator; Status : out Outcome)
    with
      Global => null,
      Pre    =>
        Result.Input_Count = Given.Input_Count
        and then Result.Expression_Count = Given.Input_Count + Given.Form_Count
-       and then Sums'First = 1
-       and then Sums'Last >= Given.Input_Count,
+       and then (for all Width of Result.Widths => Width <= Given.Input_Count)
+       and then Sums.Capacity >= Given.Input_Count,
      Post   => (for all Width of Result.Widths => Width <= Given.Input_Count);
 
 end Merit.Least_Distance;

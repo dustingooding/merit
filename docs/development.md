@@ -32,7 +32,7 @@ CMake looks in `~/.alire/bin` first, then on the `PATH`. Do not add `~/.alire/bi
 | `ctest --preset=unit` | Runs the tests only. |
 | `ctest --preset=proof` | Runs the proof only. |
 
-The proof fails if GNATprove cannot prove a check. The first proof takes approximately 15 minutes. After a change, GNATprove
+The proof fails if GNATprove cannot prove a check. The first proof takes approximately 30 minutes. After a change, GNATprove
 uses the results of the checks that did not change.
 
 Ada projects can also use `merit` as an Alire crate. To build the crate and its tests, run `alr build` in `tests/`.
@@ -47,8 +47,9 @@ Ada projects can also use `merit` as an Alire crate. To build the crate and its 
 ## Recorded problems
 
 `tests/recorded/data/recorded.h5` contains 96 problems of the vehicle controller in `ugv-nav`, with the solutions of the
-solver DAQP. The solver stopped at its iteration limit for 45 of them. The checker must accept the other 51 and reject
-these 45. [problem.md](problem.md) describes the layout of the file. The tool `record_qps` in `ugv-nav` writes it.
+solver DAQP. DAQP stopped at its iteration limit for 45 of them. The checker must accept the other 51 and reject
+these 45. `Merit.Solver` must solve all 96, also with changed data and from other starts.
+[problem.md](problem.md) describes the layout of the file. The tool `record_qps` in `ugv-nav` writes it.
 
 ## Rules for the library code
 
@@ -66,6 +67,9 @@ these 45. [problem.md](problem.md) describes the layout of the file. The tool `r
   package `Merit.Factor_Facts` hides definitions in its body for this reason.
 - A quantified condition that a subprogram only passes on must be a function with a postcondition, and not an
   expression function.
+- Each fact about a large record costs many prover steps, also a simple one. Put the data of one task into a record and
+  a package of its own, and hide the definition of its invariant in the body. `Merit.Working_Set` is an example.
+- Compare prover steps, not prover times. The times depend on the load of the computer.
 - The provers do not find the relation between a record component and an array parameter. Pass an array as a parameter
   of its own if a quantified postcondition contains it.
 
