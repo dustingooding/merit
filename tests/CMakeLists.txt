@@ -9,7 +9,7 @@ add_custom_target(merit_tests ALL
   VERBATIM)
 add_dependencies(merit_tests merit)
 
-foreach(unit c_api checker enclosures)
+foreach(unit c_api checker enclosures solver)
   add_test(NAME ${unit} COMMAND ${PROJECT_BINARY_DIR}/tests/test_${unit})
   set_tests_properties(${unit} PROPERTIES LABELS unit)
 endforeach()
@@ -56,8 +56,10 @@ if(MERIT_RECORDED_TESTS)
     VERBATIM)
   add_dependencies(recorded_tests merit_tests)
 
-  add_test(NAME recorded
-    COMMAND ${PROJECT_BINARY_DIR}/recorded_tests/test_recorded
-            ${CMAKE_CURRENT_SOURCE_DIR}/recorded/data/recorded.h5)
-  set_tests_properties(recorded PROPERTIES LABELS unit)
+  foreach(test recorded recorded_solver)
+    add_test(NAME ${test}
+      COMMAND ${PROJECT_BINARY_DIR}/recorded_tests/test_${test}
+              ${CMAKE_CURRENT_SOURCE_DIR}/recorded/data/recorded.h5)
+    set_tests_properties(${test} PROPERTIES LABELS unit)
+  endforeach()
 endif()

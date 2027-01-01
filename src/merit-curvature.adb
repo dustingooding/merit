@@ -1,4 +1,5 @@
 with SPARK.Big_Reals;    use SPARK.Big_Reals;
+with Merit.Arithmetic;   use Merit.Arithmetic;
 with Merit.Factor_Facts; use Merit.Factor_Facts;
 
 package body Merit.Curvature with SPARK_Mode is
@@ -175,43 +176,6 @@ package body Merit.Curvature with SPARK_Mode is
 
    --  The range of the remainder of an entry
    subtype Remainder_Value is Long_Float range -2.0 ** 295 .. 2.0 ** 295;
-
-   function Clamped (Value : Long_Float) return Factor
-   is (if Value > Largest_Factor then Largest_Factor elsif Value < -Largest_Factor then -Largest_Factor else Value);
-
-   --  Approximately the square root. The accuracy is not proven.
-   function Square_Root (Value : Remainder_Value) return Factor
-   with Global => null, Pre => Value > 0.0, Post => Square_Root'Result >= 0.0;
-
-   function Square_Root (Value : Remainder_Value) return Factor is
-      subtype Reduced is Long_Float range 0.0 .. Largest_Bound;
-      Mantissa : Reduced := Value;
-      Power    : Long_Float range 0.0 .. 2.0 ** 200 := 1.0;
-      Root     : Long_Float range 0.5 .. 8.0 := 1.5;
-   begin
-      --  Reduce the value to the range 1 .. 4. The limit of the loops is sufficient for each pivot of practical size.
-      for Step in 1 .. 100 loop
-         pragma Loop_Invariant (Power in 1.0 .. 2.0 ** 100);
-         exit when Mantissa < 4.0 or else Power >= 2.0 ** 99;
-         Mantissa := Mantissa * 0.25;
-         Power := Power * 2.0;
-      end loop;
-      for Step in 1 .. 100 loop
-         pragma Loop_Invariant (Power in 0.0 .. 2.0 ** 100);
-         exit when Mantissa >= 1.0;
-         Mantissa := Mantissa * 4.0;
-         Power := Power * 0.5;
-      end loop;
-      if Mantissa not in 1.0 .. 4.0 then
-         return 0.0;
-      end if;
-      --  Newton's method
-      for Step in 1 .. 6 loop
-         pragma Loop_Invariant (Root in 0.5 .. 8.0);
-         Root := 0.5 * (Root + Mantissa / Root);
-      end loop;
-      return Long_Float'Max (0.0, Clamped (Root * Power));
-   end Square_Root;
 
    --  Factorization
 
