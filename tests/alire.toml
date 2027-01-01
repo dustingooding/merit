@@ -8,7 +8,7 @@ maintainers-logins = ["dustingooding"]
 licenses = "Apache-2.0 WITH LLVM-exception"
 
 project-files = ["merit_tests.gpr"]
-executables = ["test_c_api", "test_checker", "test_enclosures"]
+executables = ["test_c_api", "test_checker", "test_enclosures", "test_solver"]
 
 [configuration]
 disabled = true
