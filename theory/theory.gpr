@@ -1,0 +1,24 @@
+with "../merit.gpr";
+
+--  The machine proof of the theorems in docs/theory.md. This project has only ghost code. Programs that use merit do not
+--  need it.
+
+project Theory is
+
+   for Languages use ("Ada");
+   for Source_Dirs use ("src");
+   for Object_Dir use external ("MERIT_BUILD_DIR", "out/alire") & "/theory";
+   for Create_Missing_Dirs use "True";
+
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnatwa", "-gnatwe");
+      for Local_Configuration_Pragmas use "../merit.adc";
+   end Compiler;
+
+   --  --no-subprojects prevents a second proof of the library. Then GNATprove assumes that the functions of the library
+   --  use no global variables, and gives a warning. This is correct, because the library has no global state.
+   package Prove is
+      for Proof_Switches ("Ada") use Merit.Prove'Proof_Switches ("Ada") & ("-A", "assumed-global-null");
+   end Prove;
+
+end Theory;
