@@ -1,22 +1,10 @@
+with Merit.Directions;   use Merit.Directions;
+with Merit.Member_Lists; use Merit.Member_Lists;
+
 package body Merit.Solver with SPARK_Mode is
 
-   --  A row with a smaller squared length has no direction. The second value is relative to the parts of the row.
-   Smallest_Length          : constant := 2.0 ** (-100);
-   Smallest_Relative_Length : constant := 1.0E-24;
-
-   --  Below this value, the squared length of a row from scalar products has lost too many digits.
-   Cancellation : constant := 1.0E-4;
-
-   --  A smaller change of a multiplier in a dependent working set is only rounding error.
-   Smallest_Change : constant := 1.0E-11;
-
-   function Has_Sizes_For (Work : Workspace; Given : Problem) return Boolean
-   is (Work.Input_Count = Given.Input_Count
-       and then Work.Expression_Count = Given.Input_Count + Given.Form_Count
-       and then Work.Slack_Count = Given.Slack_Count
-       and then Work.Row_Count = Given.Row_Count
-       and then Work.Constraint_Count = Given.Input_Count + Given.Slack_Count + Given.Row_Count
-       and then Work.Capacity = Given.Input_Count + Given.Slack_Count + 1);
+   --  The division of a squared violation by a squared length of this size does not overflow.
+   Smallest_Divisor : constant := 2.0 ** (-200);
 
    function Upper_Exists (Limit : Factor) return Boolean
    is (Limit < Infinite_Limit);
@@ -24,64 +12,51 @@ package body Merit.Solver with SPARK_Mode is
    function Lower_Exists (Limit : Factor) return Boolean
    is (Limit > -Infinite_Limit);
 
+   function Constraint_Count (Given : Problem) return Constraint_Size
+   is (Given.Input_Count + Given.Slack_Count + Given.Row_Count);
+
+   function Has_Sizes_For (Set : Active_Set; Given : Problem) return Boolean
+   is (Set.Input_Count = Given.Input_Count
+       and then Set.Slack_Count = Given.Slack_Count
+       and then Set.Constraint_Count = Constraint_Count (Given));
+
+   function Has_Sizes_For (Prepared : Prepared_Problem; Given : Problem) return Boolean
+   is (Prepared.Input_Count = Given.Input_Count
+       and then Prepared.Expression_Count = Given.Input_Count + Given.Form_Count
+       and then Prepared.Row_Count = Given.Row_Count);
+
+   function Has_Sizes_For (Point : Point_Data; Given : Problem) return Boolean
+   is (Point.Input_Count = Given.Input_Count
+       and then Point.Expression_Count = Given.Input_Count + Given.Form_Count
+       and then Point.Slack_Count = Given.Slack_Count);
+
+   function Is_Zero (Items : Vector) return Boolean
+   is (for all Item of Items => Item = 0.0)
+   with Ghost;
+
+   function Has_Zero_Multipliers (Answer : Solution) return Boolean
+   is (Is_Zero (Answer.Input_Multipliers)
+       and then Is_Zero (Answer.Slack_Multipliers)
+       and then Is_Zero (Answer.Row_Multipliers))
+   with Ghost;
+
    procedure Clear (Answer : out Solution)
-   with Global => null, Pre => True
+   with
+     Global => null,
+     Post   => Has_Zero_Multipliers (Answer)
    is
    begin
       Clear (Answer.Inputs);
       Clear (Answer.Slacks);
       Clear (Answer.Input_Multipliers);
+      pragma Assert (Is_Zero (Answer.Input_Multipliers));
       Clear (Answer.Slack_Multipliers);
+      pragma Assert (Is_Zero (Answer.Slack_Multipliers));
       Clear (Answer.Row_Multipliers);
+      pragma Assert (Is_Zero (Answer.Row_Multipliers));
    end Clear;
 
-   procedure Clear (Items : out Total_Vector)
-   with Global => null
-   is
-   begin
-      for Index in Items'Range loop
-         Items (Index) := 0.0;
-      end loop;
-   end Clear;
-
-   procedure Clear (Items : out Side_Vector)
-   with Global => null
-   is
-   begin
-      for Index in Items'Range loop
-         Items (Index) := None;
-      end loop;
-   end Clear;
-
-   procedure Clear (Items : out Constraint_Vector)
-   with Global => null
-   is
-   begin
-      for Index in Items'Range loop
-         Items (Index) := 0;
-      end loop;
-   end Clear;
-
-   procedure Clear (Items : out Member_Vector)
-   with Global => null
-   is
-   begin
-      for Index in Items'Range loop
-         Items (Index) := (0, 0, 0.0, 0, 0.0, 0.0);
-      end loop;
-   end Clear;
-
-   --  Gives each position the slot with the same number.
-   procedure Reset (Slots : out Slot_Vector)
-   with Global => null, Pre => Slots'Last <= Slot'Last
-   is
-   begin
-      for Position in Slots'Range loop
-         Slots (Position) := Position;
-      end loop;
-   end Reset;
-
-   --  Limits of a constraint
+   --  Limits
 
    type Limit_Pair is record
       Lower : Factor;
@@ -123,392 +98,219 @@ package body Merit.Solver with SPARK_Mode is
       return False;
    end Has_Contradiction;
 
-   --  Directions of rows
+   --  Directions of limits
 
-   --  Combines the directions of the expressions of a row.
-   procedure Combine
-     (Item      : Row;
-      Base      : Transformation;
-      Direction : in out Vector;
-      Width     : out Size;
-      Fits      : in out Boolean)
-   with
-     Global => null,
-     Pre    =>
-       Item.First in 0 .. Base.Expression_Count - 1
-       and then Item.Second in No_Index .. Base.Expression_Count - 1
-       and then Direction'First = 1
-       and then Direction'Last = Base.Input_Count
-   is
-      Value : Long_Float;
-   begin
-      Width := Base.Widths (Item.First + 1);
-      if Item.Second /= No_Index then
-         Width := Size'Max (Width, Base.Widths (Item.Second + 1));
-      end if;
-      for Column in 1 .. Width loop
-         Value := Item.First_Coefficient * Base.Directions (Item.First + 1, Column);
-         if Item.Second /= No_Index then
-            Value := Value + Item.Second_Coefficient * Base.Directions (Item.Second + 1, Column);
-         end if;
-         Fits := Fits and then Is_Factor (Value);
-         Direction (Column) := Clamped (Value);
-      end loop;
-   end Combine;
+   --  The direction of a limit before the division by its length
+   type Raw_Limit is record
+      Slack             : Size;    --  Zero if the limit does not use a slack.
+      Slack_Coefficient : Factor;
+      Width             : Size;
+      Free_Value        : Row_Value;  --  The value at the optimum without limits
+   end record;
 
-   function Squared_Length (Item : Vector; Width : Size) return Total
-   with Global => null, Pre => Item'First = 1 and then Width <= Item'Last
-   is
-      Sum : Total := 0.0;
-   begin
-      for Index in 1 .. Width loop
-         Sum := Sum + Item (Index) * Item (Index);
-      end loop;
-      return Sum;
-   end Squared_Length;
-
-   procedure Measure_Expressions
-     (Base : Transformation; Lengths : in out Vector; Direction : in out Vector; Fits : in out Boolean)
-   with
-     Global => null,
-     Pre    =>
-       Lengths'First = 1
-       and then Lengths'Last = Base.Expression_Count
-       and then Direction'First = 1
-       and then Direction'Last = Base.Input_Count
-   is
-      Length : Total;
-   begin
-      for Expression in 1 .. Base.Expression_Count loop
-         for Column in 1 .. Base.Widths (Expression) loop
-            Direction (Column) := Base.Directions (Expression, Column);
-         end loop;
-         Length := Row_Product (Base.Directions, Expression, Direction, Base.Widths (Expression));
-         Fits := Fits and then Is_Factor (Length);
-         Lengths (Expression) := Clamped (Length);
-      end loop;
-   end Measure_Expressions;
-
-   procedure Measure_Rows
+   procedure Find_Direction
      (Given       : Problem;
       Base        : Transformation;
-      Expressions : Vector;
-      Lengths     : in out Vector;
+      Free_Values : Vector;
+      Constraint  : Positive;
       Direction   : in out Vector;
-      Fits        : in out Boolean)
+      Raw         : out Raw_Limit;
+      Fits        : out Boolean)
    with
      Global => null,
      Pre    =>
        Has_Valid_Indexes (Given)
+       and then Constraint <= Constraint_Count (Given)
        and then Base.Input_Count = Given.Input_Count
        and then Base.Expression_Count = Given.Input_Count + Given.Form_Count
-       and then Expressions'First = 1
-       and then Expressions'Last = Base.Expression_Count
-       and then Lengths'First = 1
-       and then Lengths'Last = Given.Row_Count
+       and then Has_Valid_Widths (Base)
+       and then Free_Values'First = 1
+       and then Free_Values'Last = Base.Expression_Count
        and then Direction'First = 1
-       and then Direction'Last = Given.Input_Count
+       and then Direction'Last = Given.Input_Count,
+     Post   => Raw.Width <= Given.Input_Count and then Raw.Slack <= Given.Slack_Count
    is
-      --  The scalar product of the expressions of the row before. Many rows use the same expressions.
-      First         : Integer := No_Index;
-      Second        : Integer := No_Index;
-      Cross_Product : Total := 0.0;
-
-      Width      : Size;
-      Parts      : Long_Float;
-      Slack_Part : Long_Float;
-      Length     : Long_Float;
-   begin
-      for Index in 1 .. Given.Row_Count loop
-         declare
-            Item : Row renames Given.Rows (Index);
-         begin
-            Parts := Item.First_Coefficient * Item.First_Coefficient * Expressions (Item.First + 1);
-            Length := Parts;
-            if Item.Second /= No_Index then
-               if Item.First /= First or else Item.Second /= Second then
-                  First := Item.First;
-                  Second := Item.Second;
-                  Width := Size'Min (Base.Widths (First + 1), Base.Widths (Second + 1));
-                  for Column in 1 .. Width loop
-                     Direction (Column) := Base.Directions (Second + 1, Column);
-                  end loop;
-                  Cross_Product := Row_Product (Base.Directions, First + 1, Direction, Width);
-               end if;
-               Parts := Parts + Item.Second_Coefficient * Item.Second_Coefficient * Expressions (Second + 1);
-               Length := Parts + 2.0 * (Item.First_Coefficient * Item.Second_Coefficient) * Cross_Product;
-               if Length < Cancellation * Parts then
-                  Combine (Item, Base, Direction, Width, Fits);
-                  Length := Squared_Length (Direction, Width);
-               end if;
-            end if;
-            if Item.Slack /= No_Index then
-               Slack_Part := Item.Slack_Coefficient * Base.Slack_Distance;
-               Parts := Parts + Slack_Part * Slack_Part;
-               Length := Length + Slack_Part * Slack_Part;
-            end if;
-            if Length <= Smallest_Length or else Length <= Smallest_Relative_Length * Parts then
-               Length := 0.0;
-            end if;
-            Fits := Fits and then Is_Factor (Length);
-            Lengths (Index) := Clamped (Length);
-         end;
-      end loop;
-   end Measure_Rows;
-
-   --  Values at a point
-
-   --  Calculates the expressions from Point.
-   procedure Evaluate_Expressions (Base : Transformation; Point : Vector; Values : in out Vector; Fits : in out Boolean)
-   with
-     Global => null,
-     Pre    =>
-       Point'First = 1
-       and then Point'Last = Base.Input_Count
-       and then Values'First = 1
-       and then Values'Last = Base.Expression_Count
-   is
-      Value : Total;
-   begin
-      for Expression in 1 .. Base.Expression_Count loop
-         Value := Row_Product (Base.Directions, Expression, Point, Base.Widths (Expression));
-         Fits := Fits and then Is_Factor (Value);
-         Values (Expression) := Clamped (Value);
-      end loop;
-   end Evaluate_Expressions;
-
-   --  The value of a row without its slack
-   function Hard_Value (Item : Row; Values : Vector) return Long_Float
-   is (if Item.Second = No_Index
-       then Item.First_Coefficient * Values (Item.First + 1)
-       else Item.First_Coefficient * Values (Item.First + 1) + Item.Second_Coefficient * Values (Item.Second + 1))
-   with
-     Pre =>
-       Values'First = 1
-       and then Values'Last <= Expression_Size'Last
-       and then Item.First in 0 .. Values'Last - 1
-       and then Item.Second in No_Index .. Values'Last - 1;
-
-   --  Working set
-
-   --  Removes the limit at a position.
-   procedure Leave (Work : in out Workspace; Position : Positive; Fits : out Boolean)
-   with
-     Global => null,
-     Pre    =>
-       Is_Consistent (Work.Factors)
-       and then Position <= Work.Factors.Count
-       and then (if Work.Factors.Is_Dependent then Position = Work.Factors.Count),
-     Post   =>
-       Is_Consistent (Work.Factors)
-       and then Work.Factors.Count = Work.Factors.Count'Old - 1
-       and then not Work.Factors.Is_Dependent
-   is
-      Last       : constant Positive := Work.Factors.Count;
-      Freed_Slot : constant Positive := Work.Slots (Position);
-   begin
-      Work.Sides (Work.Members (Freed_Slot).Constraint) := None;
-      Remove (Work.Factors, Position, Fits);
-      for Index in Position .. Last - 1 loop
-         Work.Slots (Index) := Work.Slots (Index + 1);
-         Work.Multipliers (Index) := Work.Multipliers (Index + 1);
-         Work.Distances (Index) := Work.Distances (Index + 1);
-      end loop;
-      Work.Slots (Last) := Freed_Slot;
-      if Fits then
-         Solve_Lower (Work.Factors, Position, Work.Distances, Work.Forward, Fits);
-      end if;
-   end Leave;
-
-   --  Fills the member and the direction in a slot with a limit.
-   procedure Describe
-     (Given      : Problem;
-      Work       : in out Workspace;
-      Constraint : Positive;
-      Selected   : Side;
-      Target     : Positive;
-      Fits       : out Boolean)
-   with
-     Global => null,
-     Pre    =>
-       Has_Sizes_For (Work, Given)
-       and then Has_Valid_Indexes (Given)
-       and then Constraint <= Work.Constraint_Count
-       and then Target <= Work.Capacity
-   is
-      Limits            : constant Limit_Pair := Limits_Of (Given, Constraint);
-      Limit             : constant Factor := (if Selected = Upper then Limits.Upper else Limits.Lower);
-      Slack             : Size := 0;
-      Slack_Coefficient : Long_Float := 0.0;
-      Width             : Size := 0;
-      Free_Value        : Long_Float;
-      Length            : Long_Float;
-      Scale             : Long_Float;
-      Distance          : Long_Float;
+      Slack_Coefficient : Long_Float;
    begin
       Fits := True;
+      Raw := (0, 0.0, 0, 0.0);
       if Constraint <= Given.Input_Count then
-         Width := Constraint;
-         for Column in 1 .. Width loop
-            Work.Direction (Column) := Work.Base.Directions (Constraint, Column);
+         Raw.Width := Constraint;
+         for Column in 1 .. Constraint loop
+            Direction (Column) := Base.Directions (Constraint, Column);
          end loop;
-         Free_Value := Work.Free_Values (Constraint);
+         Raw.Free_Value := Free_Values (Constraint);
       elsif Constraint <= Given.Input_Count + Given.Slack_Count then
-         Slack := Constraint - Given.Input_Count;
-         Slack_Coefficient := Work.Base.Slack_Distance;
-         Free_Value := -1.0;
+         Raw.Slack := Constraint - Given.Input_Count;
+         Raw.Slack_Coefficient := Base.Slack_Distance;
+         Raw.Free_Value := -1.0;
       else
          declare
-            Item : Row renames Given.Rows (Constraint - Given.Input_Count - Given.Slack_Count);
+            Item  : Row renames Given.Rows (Constraint - Given.Input_Count - Given.Slack_Count);
+            Width : Size;
          begin
-            Combine (Item, Work.Base, Work.Direction, Width, Fits);
-            Free_Value := Hard_Value (Item, Work.Free_Values);
+            Combine (Item, Base, Direction, Width, Fits);
+            Raw.Width := Width;
+            Raw.Free_Value := Complete_Value (Item, Free_Values, -1.0);
             if Item.Slack /= No_Index then
-               Slack := Item.Slack + 1;
-               Slack_Coefficient := Item.Slack_Coefficient * Work.Base.Slack_Distance;
-               Free_Value := Free_Value - Item.Slack_Coefficient;
+               Slack_Coefficient := Item.Slack_Coefficient * Base.Slack_Distance;
+               Fits := Fits and then Is_Factor (Slack_Coefficient);
+               Raw.Slack := Item.Slack + 1;
+               Raw.Slack_Coefficient := Clamped (Slack_Coefficient);
             end if;
          end;
       end if;
-      Fits := Fits and then Is_Factor (Slack_Coefficient);
-      if not Fits then
-         return;
-      end if;
+   end Find_Direction;
 
-      Length := Squared_Length (Work.Direction, Width) + Slack_Coefficient * Slack_Coefficient;
-      Fits := Length > 0.0;
-      if not Fits then
-         return;
-      end if;
-      Scale := Square_Root (Length) / Length;
-      Distance := (Limit - Free_Value) * Scale;
-      Fits := Is_Factor (Scale) and then Scale > 0.0 and then Is_Factor (Distance);
-      if not Fits then
-         return;
-      end if;
+   function Scaled (Value : Row_Value; Scale : Factor) return Long_Float
+   is (Value * Scale)
+   with Post => Scaled'Result in -2.0 ** 310 .. 2.0 ** 310;
+
+   procedure Scale_Direction (Direction : in out Vector; Width : Size; Scale : Factor)
+   with Global => null, Pre => Direction'First = 1 and then Width <= Direction'Last
+   is
+   begin
       for Column in 1 .. Width loop
-         Work.Direction (Column) := Clamped (Work.Direction (Column) * Scale);
-         Work.Directions (Target, Column) := Work.Direction (Column);
+         Direction (Column) := Clamped (Scaled (Direction (Column), Scale));
       end loop;
-      Work.Members (Target) :=
+   end Scale_Direction;
+
+   --  The reciprocal of the square root. Zero if the length is too small.
+   function Reciprocal_Length (Squared_Length : Radicand) return Long_Float
+   is (if Squared_Length >= Smallest_Divisor then Square_Root (Squared_Length) / Squared_Length else 0.0);
+
+   --  Calculates the direction of length one of a limit, and its member of the working set.
+   procedure Describe
+     (Given       : Problem;
+      Base        : Transformation;
+      Free_Values : Vector;
+      Constraint  : Positive;
+      Selected    : Side;
+      Direction   : in out Vector;
+      Item        : out Member;
+      Fits        : out Boolean)
+   with
+     Global => null,
+     Pre    =>
+       Has_Valid_Indexes (Given)
+       and then Constraint <= Constraint_Count (Given)
+       and then Base.Input_Count = Given.Input_Count
+       and then Base.Expression_Count = Given.Input_Count + Given.Form_Count
+       and then Has_Valid_Widths (Base)
+       and then Free_Values'First = 1
+       and then Free_Values'Last = Base.Expression_Count
+       and then Direction'First = 1
+       and then Direction'Last = Given.Input_Count,
+     Post   =>
+       Item.Constraint = Constraint and then Item.Width <= Given.Input_Count and then Item.Slack <= Given.Slack_Count
+   is
+      Limits   : constant Limit_Pair := Limits_Of (Given, Constraint);
+      Limit    : constant Factor := (if Selected = Upper then Limits.Upper else Limits.Lower);
+      Raw      : Raw_Limit;
+      Scale    : Long_Float;
+      Distance : Long_Float;
+   begin
+      Item := (Constraint, 0, 0.0, 0, 0.0, 1.0);
+      Find_Direction (Given, Base, Free_Values, Constraint, Direction, Raw, Fits);
+      if not Fits then
+         return;
+      end if;
+      Scale :=
+        Reciprocal_Length (Squared_Length (Direction, Raw.Width) + Raw.Slack_Coefficient * Raw.Slack_Coefficient);
+      Fits := Scale >= Scale_Value'First and then Scale <= Scale_Value'Last;
+      if not Fits then
+         return;
+      end if;
+      Distance := Scaled (Limit - Raw.Free_Value, Scale);
+      Fits := Is_Factor (Distance);
+      Scale_Direction (Direction, Raw.Width, Scale);
+      Item :=
         (Constraint        => Constraint,
-         Slack             => Slack,
-         Slack_Coefficient => Clamped (Slack_Coefficient * Scale),
-         Width             => Width,
-         Distance          => Distance,
+         Slack             => Raw.Slack,
+         Slack_Coefficient => Clamped (Scaled (Raw.Slack_Coefficient, Scale)),
+         Width             => Raw.Width,
+         Distance          => Clamped (Distance),
          Scale             => Scale);
    end Describe;
 
-   --  Calculates the scalar products of the direction in a slot with the directions of the working set.
-   procedure Multiply_Directions (Work : in out Workspace; New_Slot : Positive; Fits : in out Boolean)
-   with Global => null, Pre => New_Slot <= Work.Capacity and then Is_Consistent (Work.Factors)
-   is
-      Added   : constant Member := Work.Members (New_Slot);
-      Product : Total;
-   begin
-      for Position in 1 .. Work.Factors.Count loop
-         declare
-            Other_Slot : constant Positive := Work.Slots (Position);
-            Other      : Member renames Work.Members (Other_Slot);
-         begin
-            Product := 0.0;
-            if Other.Width > 0 then
-               Product :=
-                 Row_Product
-                   (Work.Directions,
-                    Other_Slot,
-                    Work.Direction,
-                    Size'Min (Added.Width, Other.Width));
-            end if;
-            if Added.Slack /= 0 and then Added.Slack = Other.Slack then
-               Product := Product + Added.Slack_Coefficient * Other.Slack_Coefficient;
-            end if;
-            Fits := Fits and then Is_Factor (Product);
-            Work.Products (Position) := Clamped (Product);
-         end;
-      end loop;
-   end Multiply_Directions;
+   --  A multiplier of the problem for a direction of length one. A start of extreme size becomes the largest number.
+   --  This does not change the solution.
+   function Start_Value (Multiplier : Factor; Scale : Scale_Value) return Factor
+   is (Clamped (Multiplier / Scale));
 
-   --  Appends a limit that is not in the working set, with the multiplier zero.
-   procedure Enter
-     (Given : Problem; Work : in out Workspace; Constraint : Positive; Selected : Side; Fits : out Boolean)
+   --  Appends a limit to the working set. Multiplier is in the units of the problem.
+   procedure Enter_Limit
+     (Given       : Problem;
+      Base        : Transformation;
+      Free_Values : Vector;
+      Constraint  : Positive;
+      Selected    : Side;
+      Multiplier  : Factor;
+      Set         : in out Active_Set;
+      Direction   : in out Vector;
+      Fits        : out Boolean)
    with
      Global => null,
      Pre    =>
-       Has_Sizes_For (Work, Given)
-       and then Has_Valid_Indexes (Given)
-       and then Constraint <= Work.Constraint_Count
-       and then Is_Consistent (Work.Factors)
-       and then Work.Factors.Count < Work.Capacity
-       and then not Work.Factors.Is_Dependent
-       and then Selected /= None
+       Has_Valid_Indexes (Given)
+       and then Constraint <= Constraint_Count (Given)
+       and then Base.Input_Count = Given.Input_Count
+       and then Base.Expression_Count = Given.Input_Count + Given.Form_Count
+       and then Has_Valid_Widths (Base)
+       and then Free_Values'First = 1
+       and then Free_Values'Last = Base.Expression_Count
+       and then Direction'First = 1
+       and then Direction'Last = Given.Input_Count
+       and then Has_Sizes_For (Set, Given)
+       and then Is_Valid (Set)
+       and then not Is_Dependent (Set),
+     Post   => Is_Valid (Set) and then (if Fits then Count (Set) = Count (Set'Old) + 1)
    is
-      Position       : constant Positive := Work.Factors.Count + 1;
-      New_Slot       : constant Positive := Work.Slots (Position);
       Is_Slack_Limit : constant Boolean :=
         Constraint > Given.Input_Count and then Constraint <= Given.Input_Count + Given.Slack_Count;
+      Item           : Member;
    begin
-      Describe (Given, Work, Constraint, Selected, New_Slot, Fits);
-      if not Fits then
-         return;
+      Describe (Given, Base, Free_Values, Constraint, Selected, Direction, Item, Fits);
+      if Fits then
+         Enter (Set, Item, Direction, Selected, Is_Slack_Limit, Start_Value (Multiplier, Item.Scale), Fits);
       end if;
-      if Is_Slack_Limit and then Work.Factors.Leading = Work.Factors.Count then
-         Append_Orthogonal (Work.Factors);
-      else
-         Multiply_Directions (Work, New_Slot, Fits);
-         if Fits then
-            Append
-              (Work.Factors,
-               Work.Products,
-               Clamped
-                 (Squared_Length (Work.Direction, Work.Members (New_Slot).Width)
-                  + Work.Members (New_Slot).Slack_Coefficient * Work.Members (New_Slot).Slack_Coefficient),
-               Fits);
-         end if;
-         if not Fits then
-            return;
-         end if;
-      end if;
-      Work.Sides (Constraint) := Selected;
-      Work.Multipliers (Position) := 0.0;
-      Work.Distances (Position) := Work.Members (New_Slot).Distance;
-      Solve_Lower (Work.Factors, Position, Work.Distances, Work.Forward, Fits);
-   end Enter;
+   end Enter_Limit;
 
    --  Start
 
-   --  Appends the limit that a multiplier of the start selects.
+   --  Appends the limit that a multiplier of the start selects, if it does not depend on the limits before it.
    procedure Enter_Start
-     (Given : Problem; Work : in out Workspace; Constraint : Positive; Multiplier : Factor; Fits : in out Boolean)
+     (Given      : Problem;
+      Prepared   : Prepared_Problem;
+      Constraint : Positive;
+      Multiplier : Factor;
+      Set        : in out Active_Set;
+      Direction  : in out Vector;
+      Fits       : in out Boolean)
    with
      Global => null,
      Pre    =>
-       Has_Sizes_For (Work, Given)
-       and then Has_Valid_Indexes (Given)
-       and then Constraint <= Work.Constraint_Count
-       and then Is_Consistent (Work.Factors)
-       and then not Work.Factors.Is_Dependent
+       Has_Valid_Indexes (Given)
+       and then Has_Sizes_For (Prepared, Given)
+       and then Has_Valid_Widths (Prepared.Base)
+       and then Constraint <= Constraint_Count (Given)
+       and then Direction'First = 1
+       and then Direction'Last = Given.Input_Count
+       and then Has_Sizes_For (Set, Given)
+       and then Is_Valid (Set)
+       and then (if Fits then not Is_Dependent (Set)),
+     Post   => Is_Valid (Set) and then (if Fits then not Is_Dependent (Set))
    is
       Selected : constant Side := (if Multiplier > 0.0 then Upper else Lower);
-      Last     : Positive;
    begin
-      if Fits and then Work.Factors.Count < Work.Capacity then
-         Enter (Given, Work, Constraint, Selected, Fits);
-         if not Fits then
-            return;
-         end if;
-         Last := Work.Factors.Count;
-         if Work.Factors.Is_Dependent then
-            Leave (Work, Last, Fits);
-         else
-            --  A start of extreme size becomes the largest number. This does not change the solution.
-            Work.Multipliers (Last) := Clamped (Multiplier / Work.Members (Work.Slots (Last)).Scale);
+      if Fits then
+         Enter_Limit
+           (Given, Prepared.Base, Prepared.Free_Values, Constraint, Selected, Multiplier, Set, Direction, Fits);
+         if Fits and then Is_Dependent (Set) then
+            Leave (Set, Count (Set), Fits);
          end if;
       end if;
    end Enter_Start;
-
-   function Selects_Limit (Multiplier, Lower, Upper : Factor) return Boolean
-   is ((Multiplier > 0.0 and then Upper_Exists (Upper)) or else (Multiplier < 0.0 and then Lower_Exists (Lower)));
 
    function Starts (Given : Problem; Answer : Solution; Row_Lengths : Vector; Index : Positive) return Boolean
    is (Row_Lengths (Index) > 0.0
@@ -520,112 +322,212 @@ package body Merit.Solver with SPARK_Mode is
        and then Row_Lengths'First = 1
        and then Row_Lengths'Last = Given.Row_Count;
 
-   procedure Start (Given : Problem; Answer : Solution; Work : in out Workspace; Fits : out Boolean)
+   --  Sets a sum to one for each slack that a starting row uses. The other sums are zero.
+   procedure Mark_Slacks (Given : Problem; Answer : Solution; Row_Lengths : Vector; Marks : in out Accumulator)
    with
      Global => null,
      Pre    =>
        Same_Sizes (Given, Answer)
-       and then Has_Sizes_For (Work, Given)
        and then Has_Valid_Indexes (Given)
-       and then Is_Consistent (Work.Factors)
-       and then Work.Factors.Count = 0
+       and then Row_Lengths'First = 1
+       and then Row_Lengths'Last = Given.Row_Count
+       and then Marks.Capacity = Given.Slack_Count
    is
-      First_Slack : constant Natural := Given.Input_Count;
-      First_Row   : constant Natural := Given.Input_Count + Given.Slack_Count;
    begin
-      Fits := True;
-      --  Slack_Sums is not zero for each slack that a starting row uses.
-      Clear (Work.Slack_Sums);
+      Start (Marks, Given.Slack_Count);
       for Index in 1 .. Given.Row_Count loop
+         pragma Loop_Invariant (Is_Consistent (Marks) and then Marks.Last = Given.Slack_Count);
          if Given.Rows (Index).Slack /= No_Index
            and then Given.Rows (Index).Slack_Coefficient /= 0.0
-           and then Starts (Given, Answer, Work.Row_Lengths, Index)
+           and then Starts (Given, Answer, Row_Lengths, Index)
          then
-            Work.Slack_Sums (Given.Rows (Index).Slack + 1) := 1.0;
+            Set (Marks, Given.Rows (Index).Slack + 1, 1.0);
          end if;
       end loop;
+   end Mark_Slacks;
+
+   procedure Start
+     (Given      : Problem;
+      Prepared   : Prepared_Problem;
+      Answer     : Solution;
+      Set        : in out Active_Set;
+      Direction  : in out Vector;
+      Slack_Sums : in out Accumulator;
+      Fits       : out Boolean)
+   with
+     Global => null,
+     Pre    =>
+       Has_Valid_Indexes (Given)
+       and then Has_Sizes_For (Prepared, Given)
+       and then Has_Valid_Widths (Prepared.Base)
+       and then Same_Sizes (Given, Answer)
+       and then Direction'First = 1
+       and then Direction'Last = Given.Input_Count
+       and then Slack_Sums.Capacity = Given.Slack_Count
+       and then Has_Sizes_For (Set, Given)
+       and then Is_Valid (Set)
+       and then not Is_Dependent (Set),
+     Post   => Is_Valid (Set)
+   is
+      First_Slack : constant Size := Given.Input_Count;
+      First_Row   : constant Constraint_Size := Given.Input_Count + Given.Slack_Count;
+   begin
+      Fits := True;
+      Mark_Slacks (Given, Answer, Prepared.Row_Lengths, Slack_Sums);
 
       --  The limits of the slacks are first, because they are orthogonal.
       for Slack in 1 .. Given.Slack_Count loop
+         pragma Loop_Invariant (Is_Valid (Set) and then (if Fits then not Is_Dependent (Set)));
          if Answer.Slack_Multipliers (Slack) < 0.0 then
-            Enter_Start (Given, Work, First_Slack + Slack, Answer.Slack_Multipliers (Slack), Fits);
-         elsif Work.Slack_Sums (Slack) = 0.0 then
-            Enter_Start (Given, Work, First_Slack + Slack, -Given.Slack_Weight, Fits);
+            Enter_Start
+              (Given, Prepared, First_Slack + Slack, Answer.Slack_Multipliers (Slack), Set, Direction, Fits);
+         elsif Slack_Sums.Values (Slack) = 0.0 then
+            Enter_Start (Given, Prepared, First_Slack + Slack, -Given.Slack_Weight, Set, Direction, Fits);
          end if;
       end loop;
       for Input in 1 .. Given.Input_Count loop
+         pragma Loop_Invariant (Is_Valid (Set) and then (if Fits then not Is_Dependent (Set)));
          if Selects_Limit (Answer.Input_Multipliers (Input), Given.Input_Lower (Input), Given.Input_Upper (Input)) then
-            Enter_Start (Given, Work, Input, Answer.Input_Multipliers (Input), Fits);
+            Enter_Start (Given, Prepared, Input, Answer.Input_Multipliers (Input), Set, Direction, Fits);
          end if;
       end loop;
       for Index in 1 .. Given.Row_Count loop
-         if Starts (Given, Answer, Work.Row_Lengths, Index) then
-            Enter_Start (Given, Work, First_Row + Index, Answer.Row_Multipliers (Index), Fits);
+         pragma Loop_Invariant (Is_Valid (Set) and then (if Fits then not Is_Dependent (Set)));
+         if Starts (Given, Answer, Prepared.Row_Lengths, Index) then
+            Enter_Start (Given, Prepared, First_Row + Index, Answer.Row_Multipliers (Index), Set, Direction, Fits);
          end if;
       end loop;
    end Start;
 
    --  Complete points
 
-   --  Calculates the point of the targets, and stores it with its multipliers if each value fits.
-   procedure Complete_Point (Given : Problem; Work : in out Workspace; Answer : in out Solution; Fits : out Boolean)
+   --  Calculates the multipliers in the units of the problem.
+   procedure Scale_Multipliers (Set : Active_Set; Scaled_Multipliers : in out Vector; Fits : in out Boolean)
    with
      Global => null,
      Pre    =>
-       Same_Sizes (Given, Answer) and then Has_Sizes_For (Work, Given) and then Is_Consistent (Work.Factors)
+       Is_Valid (Set) and then Scaled_Multipliers'First = 1 and then Scaled_Multipliers'Last = Set.Capacity
    is
       Value : Long_Float;
    begin
-      Fits := True;
-      Clear (Work.Slack_Sums);
-      for Input in 1 .. Given.Input_Count loop
-         Work.Sums (Input) := 0.0;
-      end loop;
-      for Position in 1 .. Work.Factors.Count loop
-         declare
-            Current_Slot : constant Positive := Work.Slots (Position);
-            Item         : Member renames Work.Members (Current_Slot);
-         begin
-            if Item.Width > 0 then
-               Add_Row (Work.Sums, -Work.Targets (Position), Work.Directions, Current_Slot, Item.Width);
-            end if;
-            if Item.Slack /= 0 then
-               Work.Slack_Sums (Item.Slack) :=
-                 Work.Slack_Sums (Item.Slack) - Work.Targets (Position) * Item.Slack_Coefficient;
-            end if;
-            Value := Work.Targets (Position) * Item.Scale;
-            Fits := Fits and then Is_Factor (Value);
-            Work.Products (Position) := Clamped (Value);
-         end;
-      end loop;
-      for Input in 1 .. Given.Input_Count loop
-         Value := Work.Sums (Input) - Work.Base.Shift (Input);
+      for Position in 1 .. Count (Set) loop
+         Value := Scaled (Set.Multipliers (Position), Member_At (Set, Position).Scale);
          Fits := Fits and then Is_Factor (Value);
-         Work.Point (Input) := Clamped (Value);
+         Scaled_Multipliers (Position) := Clamped (Value);
       end loop;
-      for Slack in 1 .. Given.Slack_Count loop
-         Value := (Work.Slack_Sums (Slack) - Work.Base.Slack_Shift) * Work.Base.Slack_Distance;
-         Fits := Fits and then Is_Factor (Value);
-         Work.Slack_Values (Slack) := Clamped (Value);
-      end loop;
-      Evaluate_Expressions (Work.Base, Work.Point, Work.Values, Fits);
-      if not Fits then
-         return;
-      end if;
+   end Scale_Multipliers;
 
-      for Input in 1 .. Given.Input_Count loop
-         Answer.Inputs (Input) := Work.Values (Input);
+   procedure Store (Value : Long_Float; Target : out Factor; Fits : in out Boolean)
+   with Inline, Global => null
+   is
+   begin
+      Fits := Fits and then Is_Factor (Value);
+      Target := Clamped (Value);
+   end Store;
+
+   --  Calculates the point of the multipliers in the working set, and the values of the expressions and the slacks.
+   procedure Calculate_Point (Base : Transformation; Set : Active_Set; Point : in out Point_Data; Fits : out Boolean)
+   with
+     Global => null,
+     Pre    =>
+       Is_Valid (Set)
+       and then Has_Valid_Widths (Base)
+       and then Base.Input_Count = Point.Input_Count
+       and then Base.Expression_Count = Point.Expression_Count
+       and then Set.Input_Count = Point.Input_Count
+       and then Set.Slack_Count = Point.Slack_Count
+       and then Set.Capacity = Point.Capacity
+   is
+   begin
+      Fits := True;
+      Combine_Directions (Set, Point.Sums, Point.Slack_Sums);
+      for Input in 1 .. Point.Input_Count loop
+         Store (Point.Sums.Values (Input) - Base.Shift (Input), Point.Inputs (Input), Fits);
       end loop;
-      for Slack in 1 .. Given.Slack_Count loop
-         Answer.Slacks (Slack) := Work.Slack_Values (Slack);
+      for Slack in 1 .. Point.Slack_Count loop
+         Store
+           ((Point.Slack_Sums.Values (Slack) - Base.Slack_Shift) * Base.Slack_Distance,
+            Point.Slack_Values (Slack),
+            Fits);
       end loop;
-      Work.Complete_Count := Work.Factors.Count;
-      for Position in 1 .. Work.Factors.Count loop
-         Work.Multipliers (Position) := Work.Targets (Position);
-         Work.Complete_Constraints (Position) := Work.Members (Work.Slots (Position)).Constraint;
-         Work.Complete_Multipliers (Position) := Work.Products (Position);
+      Evaluate_Expressions (Base, Point.Inputs, Point.Values, Fits);
+      Scale_Multipliers (Set, Point.Multipliers, Fits);
+   end Calculate_Point;
+
+   --  Writes the multipliers of the working set. Each one must select a limit that exists.
+   procedure Write_Multipliers
+     (Given              : Problem;
+      Set                : Active_Set;
+      Scaled_Multipliers : Vector;
+      Input_Multipliers  : out Vector;
+      Slack_Multipliers  : out Vector;
+      Row_Multipliers    : out Vector)
+   with
+     Global => null,
+     Pre    =>
+       Has_Sizes_For (Set, Given)
+       and then Is_Valid (Set)
+       and then Scaled_Multipliers'First = 1
+       and then Scaled_Multipliers'Last = Set.Capacity
+       and then Input_Multipliers'First = 1
+       and then Input_Multipliers'Last = Given.Input_Count
+       and then Slack_Multipliers'First = 1
+       and then Slack_Multipliers'Last = Given.Slack_Count
+       and then Row_Multipliers'First = 1
+       and then Row_Multipliers'Last = Given.Row_Count,
+     Post   =>
+       Select_Input_Limits (Input_Multipliers, Given.Input_Lower, Given.Input_Upper)
+       and then Select_Slack_Limits (Slack_Multipliers)
+       and then Select_Row_Limits (Row_Multipliers, Given.Rows)
+   is
+      First_Row  : constant Constraint_Size := Given.Input_Count + Given.Slack_Count;
+      Constraint : Constraint_Index;
+      Multiplier : Factor;
+      Limits     : Limit_Pair;
+   begin
+      Clear (Input_Multipliers);
+      Clear (Slack_Multipliers);
+      Clear (Row_Multipliers);
+      for Position in 1 .. Count (Set) loop
+         pragma Loop_Invariant (Select_Input_Limits (Input_Multipliers, Given.Input_Lower, Given.Input_Upper));
+         pragma Loop_Invariant (Select_Slack_Limits (Slack_Multipliers));
+         pragma Loop_Invariant (Select_Row_Limits (Row_Multipliers, Given.Rows));
+         Constraint := Member_At (Set, Position).Constraint;
+         Multiplier := Scaled_Multipliers (Position);
+         Limits := Limits_Of (Given, Constraint);
+         if Selects_Limit (Multiplier, Limits.Lower, Limits.Upper) then
+            if Constraint <= Given.Input_Count then
+               Input_Multipliers (Constraint) := Multiplier;
+            elsif Constraint <= First_Row then
+               Slack_Multipliers (Constraint - Given.Input_Count) := Multiplier;
+            else
+               Row_Multipliers (Constraint - First_Row) := Multiplier;
+            end if;
+         end if;
       end loop;
-   end Complete_Point;
+   end Write_Multipliers;
+
+   procedure Write_Point (Values, Slack_Values : Vector; Inputs, Slacks : out Vector)
+   with
+     Global => null,
+     Pre    =>
+       Values'First = 1
+       and then Slack_Values'First = 1
+       and then Inputs'First = 1
+       and then Slacks'First = 1
+       and then Inputs'Last <= Values'Last
+       and then Slacks'Last <= Slack_Values'Last
+   is
+   begin
+      for Input in Inputs'Range loop
+         Inputs (Input) := Values (Input);
+      end loop;
+      for Slack in Slacks'Range loop
+         Slacks (Slack) := Slack_Values (Slack);
+      end loop;
+   end Write_Point;
+
+   --  Violated limits
 
    type Candidate is record
       Constraint : Constraint_Size;  --  Zero if there is no violated limit
@@ -633,9 +535,13 @@ package body Merit.Solver with SPARK_Mode is
       Badness    : Long_Float;       --  The squared violation divided by the squared length of the row
    end record;
 
+   function Squared_Ratio (Value : Row_Value; Squared_Length : Factor) return Long_Float
+   is (Value * Value / Squared_Length)
+   with Pre => Squared_Length >= Smallest_Divisor;
+
    --  Replaces Worst if the value violates one of its limits more.
    procedure Compare
-     (Value        : Long_Float;
+     (Value        : Row_Value;
       Lower_Limit  : Factor;
       Upper_Limit  : Factor;
       Length       : Factor;
@@ -643,12 +549,17 @@ package body Merit.Solver with SPARK_Mode is
       Current_Side : Side;
       Violation    : Factor;
       Worst        : in out Candidate)
-   with Inline, Global => null, Pre => Constraint <= Constraint_Size'Last
+   with
+     Inline,
+     Global => null,
+     Pre    => Constraint <= Constraint_Size'Last,
+     Post   =>
+       Worst = Worst'Old or else (Worst.Constraint = Constraint and then Worst.Selected /= None)
    is
       Above    : constant Long_Float := Value - Upper_Limit;
       Below    : constant Long_Float := Lower_Limit - Value;
       Selected : Side := None;
-      Excess   : Long_Float := 0.0;
+      Excess   : Row_Value := 0.0;
       Badness  : Long_Float;
    begin
       if Above > Violation and then Upper_Exists (Upper_Limit) then
@@ -658,333 +569,391 @@ package body Merit.Solver with SPARK_Mode is
          Selected := Lower;
          Excess := Below;
       end if;
-      if Selected /= None and then Current_Side = None and then Length > 0.0 then
-         Badness := Excess * Excess / Length;
+      if Selected /= None and then Current_Side = None and then Length >= Smallest_Divisor then
+         Badness := Squared_Ratio (Excess, Length);
          if Badness > Worst.Badness then
             Worst := (Constraint, Selected, Badness);
          end if;
       end if;
    end Compare;
 
-   procedure Find_Violation (Given : Problem; Work : Workspace; Violation : Factor; Worst : out Candidate)
+   --  The constraint of a row is its index plus First_Row.
+   procedure Compare_Rows
+     (Rows         : Row_Vector;
+      Values       : Vector;
+      Slack_Values : Vector;
+      Lengths      : Vector;
+      First_Row    : Constraint_Size;
+      Sides        : Side_Vector;
+      Violation    : Factor;
+      Worst        : in out Candidate)
    with
      Global => null,
-     Pre    => Has_Sizes_For (Work, Given) and then Has_Valid_Indexes (Given),
-     Post   => Worst.Constraint <= Work.Constraint_Count and then (if Worst.Constraint > 0 then Worst.Selected /= None)
+     Pre    =>
+       Rows'First = 1
+       and then Rows'Last in Size
+       and then First_Row <= 2 * Largest_Size
+       and then Values'First = 1
+       and then Values'Last in Expression_Size
+       and then Slack_Values'First = 1
+       and then Slack_Values'Last in Size
+       and then (for all Item of Rows => Has_Valid_Indexes (Item, Values'Last, Slack_Values'Last))
+       and then Lengths'First = 1
+       and then Lengths'Last = Rows'Last
+       and then Sides'First = 1
+       and then Sides'Last = First_Row + Rows'Last
+       and then Worst.Constraint <= First_Row
+       and then (if Worst.Constraint > 0 then Worst.Selected /= None),
+     Post   => Worst.Constraint <= First_Row + Rows'Last and then (if Worst.Constraint > 0 then Worst.Selected /= None)
    is
-      First_Slack : constant Natural := Given.Input_Count;
-      First_Row   : constant Natural := Given.Input_Count + Given.Slack_Count;
-      Value       : Long_Float;
+      Slack_Value : Factor;
+   begin
+      for Index in Rows'Range loop
+         pragma Loop_Invariant
+           (Worst.Constraint < First_Row + Index and then (if Worst.Constraint > 0 then Worst.Selected /= None));
+         pragma Assert (Has_Valid_Indexes (Rows (Index), Values'Last, Slack_Values'Last));
+         Slack_Value := (if Rows (Index).Slack = No_Index then 0.0 else Slack_Values (Rows (Index).Slack + 1));
+         Compare
+           (Complete_Value (Rows (Index), Values, Slack_Value),
+            Rows (Index).Lower,
+            Rows (Index).Upper,
+            Lengths (Index),
+            First_Row + Index,
+            Sides (First_Row + Index),
+            Violation,
+            Worst);
+      end loop;
+   end Compare_Rows;
+
+   procedure Find_Violation
+     (Given              : Problem;
+      Values             : Vector;
+      Slack_Values       : Vector;
+      Expression_Lengths : Vector;
+      Row_Lengths        : Vector;
+      Slack_Length       : Factor;
+      Sides              : Side_Vector;
+      Violation          : Factor;
+      Worst              : out Candidate)
+   with
+     Global => null,
+     Pre    =>
+       Has_Valid_Indexes (Given)
+       and then Values'First = 1
+       and then Values'Last = Given.Input_Count + Given.Form_Count
+       and then Slack_Values'First = 1
+       and then Slack_Values'Last = Given.Slack_Count
+       and then Expression_Lengths'First = 1
+       and then Expression_Lengths'Last = Values'Last
+       and then Row_Lengths'First = 1
+       and then Row_Lengths'Last = Given.Row_Count
+       and then Sides'First = 1
+       and then Sides'Last = Constraint_Count (Given),
+     Post   =>
+       Worst.Constraint <= Constraint_Count (Given) and then (if Worst.Constraint > 0 then Worst.Selected /= None)
+   is
+      First_Slack : constant Size := Given.Input_Count;
+      First_Row   : constant Constraint_Size := Given.Input_Count + Given.Slack_Count;
    begin
       Worst := (0, None, 0.0);
       for Input in 1 .. Given.Input_Count loop
+         pragma Loop_Invariant
+           (Worst.Constraint < Input and then (if Worst.Constraint > 0 then Worst.Selected /= None));
          Compare
-           (Work.Values (Input),
+           (Values (Input),
             Given.Input_Lower (Input),
             Given.Input_Upper (Input),
-            Work.Expression_Lengths (Input),
+            Expression_Lengths (Input),
             Input,
-            Work.Sides (Input),
+            Sides (Input),
             Violation,
             Worst);
       end loop;
       for Slack in 1 .. Given.Slack_Count loop
+         pragma Loop_Invariant
+           (Worst.Constraint < First_Slack + Slack and then (if Worst.Constraint > 0 then Worst.Selected /= None));
          Compare
-           (Work.Slack_Values (Slack),
+           (Slack_Values (Slack),
             0.0,
             Infinite_Limit,
-            Clamped (Work.Base.Slack_Distance * Work.Base.Slack_Distance),
+            Slack_Length,
             First_Slack + Slack,
-            Work.Sides (First_Slack + Slack),
+            Sides (First_Slack + Slack),
             Violation,
             Worst);
       end loop;
-      for Index in 1 .. Given.Row_Count loop
-         declare
-            Item : Row renames Given.Rows (Index);
-         begin
-            Value := Hard_Value (Item, Work.Values);
-            if Item.Slack /= No_Index then
-               Value := Value + Item.Slack_Coefficient * Work.Slack_Values (Item.Slack + 1);
-            end if;
-            Compare
-              (Value,
-               Item.Lower,
-               Item.Upper,
-               Work.Row_Lengths (Index),
-               First_Row + Index,
-               Work.Sides (First_Row + Index),
-               Violation,
-               Worst);
-         end;
-      end loop;
+      Compare_Rows
+        (Given.Rows, Values, Slack_Values, Row_Lengths, First_Row, Sides, Violation, Worst);
    end Find_Violation;
 
    --  Iterations
 
-   --  The size of a value with the sign of a side: more than zero if the sign is correct.
-   function Signed (Value : Factor; Selected : Side) return Factor
-   is (if Selected = Upper then Value else -Value);
-
-   function Side_At (Work : Workspace; Position : Positive) return Side
-   is (Work.Sides (Work.Members (Work.Slots (Position)).Constraint))
-   with Pre => Position <= Work.Capacity;
-
-   --  Moves the multipliers toward the targets until the first one is zero. Blocking is its position, or zero if all
-   --  targets have the correct sign. Then the multipliers do not change.
-   procedure Move_To_Targets (Work : in out Workspace; Blocking : out Term_Count)
-   with
-     Global => null,
-     Pre    => Is_Consistent (Work.Factors),
-     Post   => Blocking <= Work.Factors.Count and then Work.Factors.Count = Work.Factors.Count'Old
-   is
-      Step      : Long_Float := 1.0;
-      Current   : Factor;
-      Target    : Factor;
-      Candidate : Long_Float;
-   begin
-      Blocking := 0;
-      for Position in 1 .. Work.Factors.Count loop
-         Target := Signed (Work.Targets (Position), Side_At (Work, Position));
-         if Target < 0.0 then
-            Current := Factor'Max (0.0, Signed (Work.Multipliers (Position), Side_At (Work, Position)));
-            Candidate := Current / (Current - Target);
-            if Blocking = 0 or else Candidate < Step then
-               Step := Candidate;
-               Blocking := Position;
-            end if;
-         end if;
-      end loop;
-      if Blocking > 0 then
-         for Position in 1 .. Work.Factors.Count loop
-            Work.Multipliers (Position) :=
-              Clamped (Work.Multipliers (Position) + Step * (Work.Targets (Position) - Work.Multipliers (Position)));
-         end loop;
-      end if;
-   end Move_To_Targets;
-
-   --  The last limit depends on the others. Increases its multiplier until another one is zero, without a change of the
-   --  point. Blocking is the position of this other one, or zero if there is none.
-   procedure Move_Dependent (Work : in out Workspace; Blocking : out Term_Count; Fits : out Boolean)
-   with
-     Global => null,
-     Pre    => Is_Consistent (Work.Factors) and then Work.Factors.Is_Dependent,
-     Post   =>
-       Blocking < Work.Factors.Count
-       and then Work.Factors.Count = Work.Factors.Count'Old
-       and then Is_Consistent (Work.Factors)
-   is
-      Last      : constant Positive := Work.Factors.Count;
-      Last_Side : constant Side := Side_At (Work, Last);
-      Step      : Long_Float := 0.0;
-      Change    : Factor;
-      Candidate : Long_Float;
-   begin
-      Blocking := 0;
-      Find_Dependence (Work.Factors, Work.Products, Work.Sums, Fits);
-      if not Fits then
-         return;
-      end if;
-      for Position in 1 .. Last - 1 loop
-         Change := Signed (-Signed (Work.Products (Position), Last_Side), Side_At (Work, Position));
-         if Change < -Smallest_Change then
-            Candidate :=
-              Factor'Max (0.0, Signed (Work.Multipliers (Position), Side_At (Work, Position))) / (-Change);
-            if Blocking = 0 or else Candidate < Step then
-               Step := Candidate;
-               Blocking := Position;
-            end if;
-         end if;
-      end loop;
-      if Blocking > 0 then
-         Step := Clamped (Step);
-         for Position in 1 .. Last - 1 loop
-            Work.Multipliers (Position) :=
-              Clamped (Work.Multipliers (Position) - Step * Signed (Work.Products (Position), Last_Side));
-         end loop;
-         Work.Multipliers (Last) := Clamped (Work.Multipliers (Last) + Signed (Step, Last_Side));
-      end if;
-   end Move_Dependent;
-
-   --  Removes the limit at a position, and appends the last limit again. The row of a dependent limit in the
-   --  factorization is not accurate enough for an update.
-   procedure Replace_Dependent (Given : Problem; Work : in out Workspace; Position : Positive; Fits : out Boolean)
+   --  Stores the complete point of the working set in Answer. Then it appends the limit with the largest violation.
+   procedure Complete
+     (Given     : Problem;
+      Prepared  : Prepared_Problem;
+      Violation : Factor;
+      Set       : in out Active_Set;
+      Point     : in out Point_Data;
+      Direction : in out Vector;
+      Answer    : in out Solution;
+      Status    : out Outcome)
    with
      Global => null,
      Pre    =>
-       Has_Sizes_For (Work, Given)
-       and then Has_Valid_Indexes (Given)
-       and then Is_Consistent (Work.Factors)
-       and then Work.Factors.Is_Dependent
-       and then Position < Work.Factors.Count
+       Has_Valid_Indexes (Given)
+       and then Has_Sizes_For (Prepared, Given)
+       and then Has_Valid_Widths (Prepared.Base)
+       and then Has_Sizes_For (Set, Given)
+       and then Has_Sizes_For (Point, Given)
+       and then Point.Capacity = Set.Capacity
+       and then Direction'First = 1
+       and then Direction'Last = Given.Input_Count
+       and then Same_Sizes (Given, Answer)
+       and then Has_Correct_Signs (Given, Answer)
+       and then Is_Valid (Set)
+       and then not Is_Dependent (Set),
+     Post   =>
+       Is_Valid (Set) and then Has_Correct_Signs (Given, Answer) and then Status in Solved | Too_Large | Iteration_Limit
    is
-      Last       : constant Positive := Work.Factors.Count;
-      Constraint : constant Constraint_Size := Work.Members (Work.Slots (Last)).Constraint;
-      Selected   : constant Side := Side_At (Work, Last);
-      Multiplier : constant Factor := Work.Multipliers (Last);
+      Worst : Candidate;
+      Fits  : Boolean;
    begin
-      Leave (Work, Last, Fits);
-      if Fits then
-         Leave (Work, Position, Fits);
+      Calculate_Point (Prepared.Base, Set, Point, Fits);
+      if not Fits then
+         Status := Too_Large;
+         return;
       end if;
-      if Fits then
-         Enter (Given, Work, Constraint, Selected, Fits);
+      Write_Point (Point.Values, Point.Slack_Values, Answer.Inputs, Answer.Slacks);
+      Write_Multipliers
+        (Given,
+         Set,
+         Point.Multipliers,
+         Answer.Input_Multipliers,
+         Answer.Slack_Multipliers,
+         Answer.Row_Multipliers);
+      Find_Violation
+        (Given,
+         Point.Values,
+         Point.Slack_Values,
+         Prepared.Expression_Lengths,
+         Prepared.Row_Lengths,
+         Clamped (Scaled (Prepared.Base.Slack_Distance, Prepared.Base.Slack_Distance)),
+         Set.Sides,
+         Violation,
+         Worst);
+      if Worst.Constraint = 0 then
+         Status := Solved;
+         return;
       end if;
-      if Fits then
-         Work.Multipliers (Last - 1) := Multiplier;
-      end if;
-   end Replace_Dependent;
+      Enter_Limit
+        (Given,
+         Prepared.Base,
+         Prepared.Free_Values,
+         Worst.Constraint,
+         Worst.Selected,
+         0.0,
+         Set,
+         Direction,
+         Fits);
+      Status := (if Fits then Iteration_Limit else Too_Large);
+   end Complete;
 
    --  One iteration. The status is Iteration_Limit if more iterations are necessary.
    procedure Iterate
-     (Given : Problem; Violation : Factor; Work : in out Workspace; Answer : in out Solution; Status : out Outcome)
+     (Given     : Problem;
+      Prepared  : Prepared_Problem;
+      Violation : Factor;
+      Set       : in out Active_Set;
+      Point     : in out Point_Data;
+      Direction : in out Vector;
+      Answer    : in out Solution;
+      Status    : out Outcome)
    with
      Global => null,
      Pre    =>
-       Same_Sizes (Given, Answer)
-       and then Has_Sizes_For (Work, Given)
-       and then Has_Valid_Indexes (Given)
-       and then Is_Consistent (Work.Factors)
+       Has_Valid_Indexes (Given)
+       and then Has_Sizes_For (Prepared, Given)
+       and then Has_Valid_Widths (Prepared.Base)
+       and then Has_Sizes_For (Set, Given)
+       and then Has_Sizes_For (Point, Given)
+       and then Point.Capacity = Set.Capacity
+       and then Direction'First = 1
+       and then Direction'Last = Given.Input_Count
+       and then Same_Sizes (Given, Answer)
+       and then Has_Correct_Signs (Given, Answer)
+       and then Is_Valid (Set),
+     Post   =>
+       Is_Valid (Set)
+       and then Has_Correct_Signs (Given, Answer)
+       and then Status in Solved | Infeasible | Too_Large | Iteration_Limit
    is
       Fits     : Boolean;
       Blocking : Term_Count;
-      Worst    : Candidate;
    begin
-      Status := Too_Large;
-      if Work.Factors.Is_Dependent then
-         Move_Dependent (Work, Blocking, Fits);
-         if not Fits then
-            return;
-         elsif Blocking = 0 then
+      if Is_Dependent (Set) then
+         Move_Dependent (Set, Blocking, Fits);
+         if Fits and then Blocking = 0 then
             Status := Infeasible;
             return;
+         elsif Fits then
+            Exchange (Set, Blocking, Direction, Fits);
          end if;
-         Replace_Dependent (Given, Work, Blocking, Fits);
       else
-         Solve_Upper (Work.Factors, Work.Forward, Work.Targets, Work.Sums, Fits);
-         if not Fits then
-            return;
-         end if;
-         Move_To_Targets (Work, Blocking);
-         if Blocking > 0 then
-            Leave (Work, Blocking, Fits);
-         else
-            Complete_Point (Given, Work, Answer, Fits);
-            if not Fits then
+         Find_Targets (Set, Fits);
+         if Fits then
+            Move_To_Targets (Set, Blocking);
+            if Blocking = 0 then
+               Complete (Given, Prepared, Violation, Set, Point, Direction, Answer, Status);
                return;
             end if;
-            Find_Violation (Given, Work, Violation, Worst);
-            if Worst.Constraint = 0 then
-               Status := Solved;
-               return;
-            end if;
-            Enter (Given, Work, Worst.Constraint, Worst.Selected, Fits);
+            Leave (Set, Blocking, Fits);
          end if;
       end if;
-      if Fits then
-         Status := Iteration_Limit;
-      end if;
+      Status := (if Fits then Iteration_Limit else Too_Large);
    end Iterate;
-
-   --  Output
-
-   --  Writes the multipliers of the last complete point. A multiplier must select a limit that exists.
-   procedure Write_Multipliers (Given : Problem; Work : Workspace; Answer : in out Solution)
-   with
-     Global => null,
-     Pre    =>
-       Same_Sizes (Given, Answer) and then Has_Sizes_For (Work, Given) and then Work.Complete_Count <= Work.Capacity
-   is
-      First_Row  : constant Natural := Given.Input_Count + Given.Slack_Count;
-      Constraint : Constraint_Size;
-      Multiplier : Factor;
-      Limits     : Limit_Pair;
-   begin
-      for Position in 1 .. Work.Complete_Count loop
-         Constraint := Work.Complete_Constraints (Position);
-         Multiplier := Work.Complete_Multipliers (Position);
-         Limits := Limits_Of (Given, Constraint);
-         if Selects_Limit (Multiplier, Limits.Lower, Limits.Upper) then
-            if Constraint <= Given.Input_Count then
-               Answer.Input_Multipliers (Constraint) := Multiplier;
-            elsif Constraint <= First_Row then
-               Answer.Slack_Multipliers (Constraint - Given.Input_Count) := Multiplier;
-            else
-               Answer.Row_Multipliers (Constraint - First_Row) := Multiplier;
-            end if;
-         end if;
-      end loop;
-   end Write_Multipliers;
 
    --  Preparation
 
-   procedure Clear (Work : out Workspace)
-   with Global => null, Post => Is_Consistent (Work.Factors) and then Work.Factors.Count = 0
+   procedure Clear (Prepared : out Prepared_Problem)
+   with Global => null, Post => Has_Valid_Widths (Prepared.Base)
    is
    begin
-      Clear (Work.Base.Directions);
-      Clear (Work.Base.Shift);
-      Clear (Work.Base.Widths);
-      Work.Base.Slack_Shift := 0.0;
-      Work.Base.Slack_Distance := 0.0;
-      Clear (Work.Expression_Lengths);
-      Clear (Work.Row_Lengths);
-      Clear (Work.Free_Values);
-      Clear (Work.Values);
-      Clear (Work.Slack_Values);
-      Clear (Work.Sides);
-      Clear (Work.Factors);
-      Reset (Work.Slots);
-      Clear (Work.Members);
-      Clear (Work.Directions);
-      Clear (Work.Multipliers);
-      Clear (Work.Targets);
-      Clear (Work.Distances);
-      Clear (Work.Forward);
-      Work.Complete_Count := 0;
-      Clear (Work.Complete_Constraints);
-      Clear (Work.Complete_Multipliers);
-      Clear (Work.Point);
-      Clear (Work.Direction);
-      Clear (Work.Products);
-      Clear (Work.Sums);
-      Clear (Work.Slack_Sums);
+      Clear (Prepared.Expression_Lengths);
+      Clear (Prepared.Row_Lengths);
+      Clear (Prepared.Free_Values);
+      Clear (Prepared.Base);
+   end Clear;
+
+   procedure Clear (Point : out Point_Data)
+   with Global => null
+   is
+   begin
+      Clear (Point.Inputs);
+      Clear (Point.Values);
+      Clear (Point.Slack_Values);
+      Clear (Point.Multipliers);
+      Clear (Point.Sums);
+      Clear (Point.Slack_Sums);
    end Clear;
 
    --  Transforms the problem, measures the rows and calculates the optimum without limits. Status is
-   --  Iteration_Limit if the iterations can start.
-   procedure Prepare (Given : Problem; Violation : Factor; Work : in out Workspace; Status : out Outcome)
-   with Global => null, Pre => Has_Sizes_For (Work, Given) and then Has_Valid_Indexes (Given)
+   --  Iteration_Limit if the iterations can start. Point and Direction are memory for the calculation.
+   procedure Prepare
+     (Given     : Problem;
+      Violation : Factor;
+      Prepared  : in out Prepared_Problem;
+      Point     : in out Point_Data;
+      Direction : in out Vector;
+      Status    : out Outcome)
+   with
+     Global => null,
+     Pre    =>
+       Has_Valid_Indexes (Given)
+       and then Has_Sizes_For (Prepared, Given)
+       and then Has_Valid_Widths (Prepared.Base)
+       and then Has_Sizes_For (Point, Given)
+       and then Direction'First = 1
+       and then Direction'Last = Given.Input_Count,
+     Post   =>
+       Has_Valid_Widths (Prepared.Base)
+       and then Status in Not_Convex | Too_Large | Infeasible | Iteration_Limit
    is
       Transformation_Status : Merit.Least_Distance.Outcome;
       Fits                  : Boolean := True;
    begin
-      Transform (Given, Work.Base, Work.Sums, Transformation_Status);
-      case Transformation_Status is
-         when Not_Convex  =>
-            Status := Not_Convex;
-            return;
-
-         when Too_Large   =>
-            Status := Too_Large;
-            return;
-
-         when Transformed =>
-            null;
-      end case;
-      Measure_Expressions (Work.Base, Work.Expression_Lengths, Work.Direction, Fits);
-      Measure_Rows (Given, Work.Base, Work.Expression_Lengths, Work.Row_Lengths, Work.Direction, Fits);
+      Transform (Given, Prepared.Base, Point.Sums, Transformation_Status);
+      pragma Assert (Has_Valid_Widths (Prepared.Base));
+      if Transformation_Status /= Transformed then
+         Status := (if Transformation_Status = Not_Convex then Not_Convex else Too_Large);
+         return;
+      end if;
+      Measure_Expressions (Prepared.Base, Prepared.Expression_Lengths, Direction, Fits);
+      Measure_Rows
+        (Given, Prepared.Base, Prepared.Expression_Lengths, Prepared.Row_Lengths, Direction, Fits);
       for Input in 1 .. Given.Input_Count loop
-         Work.Point (Input) := -Work.Base.Shift (Input);
+         Point.Inputs (Input) := -Prepared.Base.Shift (Input);
       end loop;
-      Evaluate_Expressions (Work.Base, Work.Point, Work.Free_Values, Fits);
+      Evaluate_Expressions (Prepared.Base, Point.Inputs, Prepared.Free_Values, Fits);
       Status :=
         (if not Fits
          then Too_Large
-         elsif Has_Contradiction (Given, Work.Row_Lengths, Violation)
+         elsif Has_Contradiction (Given, Prepared.Row_Lengths, Violation)
          then Infeasible
          else Iteration_Limit);
    end Prepare;
+
+   --  Writes the optimum without limits. Its slacks are -1, and its multipliers are zero.
+   procedure Write_Free_Point (Free_Values : Vector; Answer : out Solution)
+   with
+     Global => null,
+     Pre    => Free_Values'First = 1 and then Free_Values'Last >= Answer.Input_Count,
+     Post   => Has_Zero_Multipliers (Answer)
+   is
+   begin
+      Clear (Answer);
+      for Input in 1 .. Answer.Input_Count loop
+         Answer.Inputs (Input) := Free_Values (Input);
+      end loop;
+      for Slack in 1 .. Answer.Slack_Count loop
+         Answer.Slacks (Slack) := -1.0;
+      end loop;
+   end Write_Free_Point;
+
+   --  Solves a problem with valid data. Set is empty at the start.
+   procedure Solve_Valid
+     (Given      : Problem;
+      Limits     : Solver_Limits;
+      Answer     : in out Solution;
+      Prepared   : in out Prepared_Problem;
+      Set        : in out Active_Set;
+      Point      : in out Point_Data;
+      Direction  : in out Vector;
+      Iterations : out Natural;
+      Status     : out Outcome)
+   with
+     Global => null,
+     Pre    =>
+       Has_Valid_Indexes (Given)
+       and then Has_Sizes_For (Prepared, Given)
+       and then Has_Valid_Widths (Prepared.Base)
+       and then Has_Sizes_For (Set, Given)
+       and then Has_Sizes_For (Point, Given)
+       and then Point.Capacity = Set.Capacity
+       and then Direction'First = 1
+       and then Direction'Last = Given.Input_Count
+       and then Same_Sizes (Given, Answer)
+       and then Is_Valid (Set)
+       and then not Is_Dependent (Set),
+     Post   =>
+       Has_Correct_Signs (Given, Answer)
+       and then Iterations <= Limits.Max_Iterations
+       and then Status /= Invalid_Data
+   is
+      Fits : Boolean;
+   begin
+      Iterations := 0;
+      Prepare (Given, Limits.Violation, Prepared, Point, Direction, Status);
+      if Status in Not_Convex | Too_Large then
+         Clear (Answer);
+         return;
+      elsif Status = Infeasible then
+         Write_Free_Point (Prepared.Free_Values, Answer);
+         return;
+      end if;
+      Start (Given, Prepared, Answer, Set, Direction, Point.Slack_Sums, Fits);
+      Write_Free_Point (Prepared.Free_Values, Answer);
+      if not Fits then
+         Status := Too_Large;
+         return;
+      end if;
+      for Iteration in 1 .. Limits.Max_Iterations loop
+         pragma Loop_Invariant (Is_Valid (Set) and then Has_Correct_Signs (Given, Answer));
+         Iterations := Iteration;
+         Iterate (Given, Prepared, Limits.Violation, Set, Point, Direction, Answer, Status);
+         exit when Status /= Iteration_Limit;
+      end loop;
+   end Solve_Valid;
 
    procedure Solve
      (Given      : Problem;
@@ -992,13 +961,12 @@ package body Merit.Solver with SPARK_Mode is
       Answer     : in out Solution;
       Work       : out Workspace;
       Iterations : out Natural;
-      Status     : out Outcome)
-   is
-      Fits : Boolean;
+      Status     : out Outcome) is
    begin
-      Clear (Work);
-      Iterations := 0;
-      Status := Invalid_Data;
+      Clear (Work.Prepared);
+      Clear (Work.Set);
+      Clear (Work.Point);
+      Clear (Work.Direction);
       if not Has_Valid_Numbers (Answer) then
          Clear (Answer);
       end if;
@@ -1009,40 +977,20 @@ package body Merit.Solver with SPARK_Mode is
         or else not Has_Valid_Indexes (Given)
       then
          Clear (Answer);
-         return;
+         Iterations := 0;
+         Status := Invalid_Data;
+      else
+         Solve_Valid
+           (Given,
+            Limits,
+            Answer,
+            Work.Prepared,
+            Work.Set,
+            Work.Point,
+            Work.Direction,
+            Iterations,
+            Status);
       end if;
-
-      Prepare (Given, Limits.Violation, Work, Status);
-      if Status in Not_Convex | Too_Large then
-         Clear (Answer);
-         return;
-      end if;
-      Fits := True;
-      if Status /= Infeasible then
-         Start (Given, Answer, Work, Fits);
-      end if;
-
-      --  The optimum without limits
-      Clear (Answer);
-      for Input in 1 .. Given.Input_Count loop
-         Answer.Inputs (Input) := Work.Free_Values (Input);
-      end loop;
-      for Slack in 1 .. Given.Slack_Count loop
-         Answer.Slacks (Slack) := -1.0;
-      end loop;
-      if Status = Infeasible then
-         return;
-      elsif not Fits then
-         Status := Too_Large;
-         return;
-      end if;
-
-      for Iteration in 1 .. Limits.Max_Iterations loop
-         Iterations := Iteration;
-         Iterate (Given, Limits.Violation, Work, Answer, Status);
-         exit when Status /= Iteration_Limit;
-      end loop;
-      Write_Multipliers (Given, Work, Answer);
    end Solve;
 
 end Merit.Solver;

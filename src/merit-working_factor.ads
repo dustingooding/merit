@@ -8,15 +8,19 @@ package Merit.Working_Factor with SPARK_Mode is
    --  A direction with a smaller pivot depends on the directions before it.
    Smallest_Pivot : constant := 1.0E-10;
 
+   --  The range permits a division by each pivot.
+   subtype Pivot_Value is Long_Float range Smallest_Pivot .. Largest_Factor;
+   type Pivot_Vector is array (Positive range <>) of Pivot_Value;
+
    subtype Capacity_Range is Integer range 1 .. 2 ** 17 + 1;
 
    --  The diagonal of Lower is not stored. It is one.
    type Factorization (Capacity : Capacity_Range) is record
       Count        : Term_Count;
       Leading      : Term_Count;  --  The first Leading rows of L are rows of the identity matrix.
-      Is_Dependent : Boolean;     --  The last direction depends on the others.
+      Is_Dependent : Boolean;     --  The last direction depends on the others. Its pivot has no meaning.
       Lower        : Matrix (1 .. Capacity, 1 .. Capacity);
-      Pivots       : Vector (1 .. Capacity);
+      Pivots       : Pivot_Vector (1 .. Capacity);
       Left_Update  : Vector (1 .. Capacity);  --  Memory for Remove
       Right_Update : Vector (1 .. Capacity);  --  Memory for Remove
    end record;
@@ -24,12 +28,14 @@ package Merit.Working_Factor with SPARK_Mode is
    function Is_Consistent (Item : Factorization) return Boolean
    is (Item.Count <= Item.Capacity
        and then Item.Leading <= Item.Count
-       and then (if Item.Is_Dependent then Item.Count > 0));
+       and then (if Item.Is_Dependent then Item.Count > 0 else Item.Count < Item.Capacity));
 
    procedure Clear (Item : out Factorization)
    with
      Global => null,
      Post   => Is_Consistent (Item) and then Item.Count = 0 and then not Item.Is_Dependent;
+
+   --  There are fewer variables than the capacity. Thus a direction that fills it is always dependent.
 
    --  Appends a direction of length one that is orthogonal to all others, if the others are also orthogonal.
    procedure Append_Orthogonal (Item : in out Factorization)
@@ -39,7 +45,7 @@ package Merit.Working_Factor with SPARK_Mode is
        Is_Consistent (Item)
        and then not Item.Is_Dependent
        and then Item.Leading = Item.Count
-       and then Item.Count < Item.Capacity,
+       and then Item.Count + 1 < Item.Capacity,
      Post   => Is_Consistent (Item) and then Item.Count = Item.Count'Old + 1 and then not Item.Is_Dependent;
 
    --  Appends a direction. Products contains its scalar products with the directions of the working set. It is also
@@ -51,7 +57,6 @@ package Merit.Working_Factor with SPARK_Mode is
      Pre    =>
        Is_Consistent (Item)
        and then not Item.Is_Dependent
-       and then Item.Count < Item.Capacity
        and then Products'First = 1
        and then Products'Last = Item.Capacity,
      Post   =>
@@ -87,7 +92,7 @@ package Merit.Working_Factor with SPARK_Mode is
      (Item     : Factorization;
       Right    : Vector;
       Solution : in out Vector;
-      Sums     : in out Total_Vector;
+      Sums     : in out Accumulator;
       Fits     : out Boolean)
    with
      Global => null,
@@ -98,12 +103,11 @@ package Merit.Working_Factor with SPARK_Mode is
        and then Right'Last = Item.Capacity
        and then Solution'First = 1
        and then Solution'Last = Item.Capacity
-       and then Sums'First = 1
-       and then Sums'Last = Item.Capacity;
+       and then Sums.Capacity = Item.Capacity;
 
    --  Calculates the coefficients of the last direction in terms of the others.
    procedure Find_Dependence
-     (Item : Factorization; Coefficients : in out Vector; Sums : in out Total_Vector; Fits : out Boolean)
+     (Item : Factorization; Coefficients : in out Vector; Sums : in out Accumulator; Fits : out Boolean)
    with
      Global => null,
      Pre    =>
@@ -111,7 +115,6 @@ package Merit.Working_Factor with SPARK_Mode is
        and then Item.Is_Dependent
        and then Coefficients'First = 1
        and then Coefficients'Last = Item.Capacity
-       and then Sums'First = 1
-       and then Sums'Last = Item.Capacity;
+       and then Sums.Capacity = Item.Capacity;
 
 end Merit.Working_Factor;

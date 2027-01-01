@@ -1,8 +1,10 @@
 with Merit.Arithmetic;     use Merit.Arithmetic;
 with Merit.Enclosures;     use Merit.Enclosures;
 with Merit.Least_Distance; use Merit.Least_Distance;
+with Merit.Member_Lists;
 with Merit.Problems;       use Merit.Problems;
 with Merit.Working_Factor; use Merit.Working_Factor;
+with Merit.Working_Set;    use Merit.Working_Set;
 
 --  Solves the quadratic program with a dual active-set method. docs/solver.md describes the method.
 --
@@ -23,27 +25,25 @@ package Merit.Solver with SPARK_Mode is
       Violation      : Factor;  --  The largest violation of a limit that the solver leaves. Not negative.
    end record;
 
-   --  The limits have numbers in the order inputs, slacks, rows.
-   subtype Constraint_Size is Integer range 0 .. 3 * Largest_Size;
-
-   type Constraint_Vector is array (Positive range <>) of Constraint_Size;
-
-   type Side is (None, Lower, Upper);
-   type Side_Vector is array (Positive range <>) of Side;
-
-   --  A limit in the working set. Its direction has the length one.
-   type Member is record
-      Constraint        : Constraint_Size;
-      Slack             : Size;    --  Zero if the limit does not use a slack.
-      Slack_Coefficient : Factor;  --  The slack part of the direction
-      Width             : Size;    --  The elements after the width of the direction are zero.
-      Distance          : Factor;  --  The distance of the limit from the optimum without limits. It has a sign.
-      Scale             : Factor;  --  The reciprocal of the length of the row
+   --  The data that the iterations only read
+   type Prepared_Problem (Input_Count : Size; Expression_Count : Expression_Size; Row_Count : Size) is record
+      Base               : Transformation (Input_Count, Expression_Count);
+      Expression_Lengths : Vector (1 .. Expression_Count);  --  The squared lengths of the directions
+      Row_Lengths        : Vector (1 .. Row_Count);         --  The same for the rows. Zero: no direction
+      Free_Values        : Vector (1 .. Expression_Count);  --  The expressions at the optimum without limits
    end record;
-   type Member_Vector is array (Positive range <>) of Member;
 
-   subtype Slot is Integer range 0 .. Capacity_Range'Last;
-   type Slot_Vector is array (Positive range <>) of Slot;
+   --  A point, and the memory to calculate it
+   type Point_Data
+     (Input_Count : Size; Expression_Count : Expression_Size; Slack_Count : Size; Capacity : Capacity_Range)
+   is record
+      Inputs       : Vector (1 .. Input_Count);
+      Values       : Vector (1 .. Expression_Count);
+      Slack_Values : Vector (1 .. Slack_Count);
+      Multipliers  : Vector (1 .. Capacity);     --  Of the working set, in the units of the problem
+      Sums         : Accumulator (Input_Count);
+      Slack_Sums   : Accumulator (Slack_Count);
+   end record;
 
    --  Memory for one solve. The content has no meaning for the caller.
    type Workspace
@@ -51,41 +51,48 @@ package Merit.Solver with SPARK_Mode is
       Expression_Count : Expression_Size;
       Slack_Count      : Size;
       Row_Count        : Size;
-      Constraint_Count : Constraint_Size;
+      Constraint_Count : Merit.Member_Lists.Constraint_Size;
       Capacity         : Capacity_Range)
    is record
-      Base               : Transformation (Input_Count, Expression_Count);
-      Expression_Lengths : Vector (1 .. Expression_Count);  --  The squared lengths of the directions
-      Row_Lengths        : Vector (1 .. Row_Count);         --  The same for the rows. Zero: no direction
-
-      --  The values of the expressions and the slacks, at the optimum without limits and at the last point
-      Free_Values  : Vector (1 .. Expression_Count);
-      Values       : Vector (1 .. Expression_Count);
-      Slack_Values : Vector (1 .. Slack_Count);
-
-      --  The working set. Slots gives the row of Members and Directions for each position.
-      Sides       : Side_Vector (1 .. Constraint_Count);
-      Factors     : Factorization (Capacity);
-      Slots       : Slot_Vector (1 .. Capacity);
-      Members     : Member_Vector (1 .. Capacity);
-      Directions  : Matrix (1 .. Capacity, 1 .. Input_Count);
-      Multipliers : Vector (1 .. Capacity);  --  In the order of the positions
-      Targets     : Vector (1 .. Capacity);
-      Distances   : Vector (1 .. Capacity);
-      Forward     : Vector (1 .. Capacity);  --  The solution of L Forward = -Distances
-
-      --  The last complete point. Answer has its inputs and slacks.
-      Complete_Count       : Term_Count;
-      Complete_Constraints : Constraint_Vector (1 .. Capacity);
-      Complete_Multipliers : Vector (1 .. Capacity);
-
-      --  Memory for the calculation of vectors
-      Point      : Vector (1 .. Input_Count);
-      Direction  : Vector (1 .. Input_Count);
-      Products   : Vector (1 .. Capacity);
-      Sums       : Total_Vector (1 .. Capacity);
-      Slack_Sums : Total_Vector (1 .. Slack_Count);
+      Prepared  : Prepared_Problem (Input_Count, Expression_Count, Row_Count);
+      Set       : Active_Set (Capacity, Input_Count, Slack_Count, Constraint_Count);
+      Point     : Point_Data (Input_Count, Expression_Count, Slack_Count, Capacity);
+      Direction : Vector (1 .. Input_Count);  --  Memory for the calculation of a direction
    end record;
+
+   --  True if the multiplier belongs to a limit that exists: a positive one to the upper limit, a negative one to the
+   --  lower limit.
+   function Selects_Limit (Multiplier, Lower, Upper : Factor) return Boolean
+   is ((Multiplier > 0.0 and then Upper < Infinite_Limit)
+       or else (Multiplier < 0.0 and then Lower > -Infinite_Limit));
+
+   function Select_Input_Limits (Multipliers, Lower, Upper : Vector) return Boolean
+   is (for all Input in Multipliers'Range =>
+         Multipliers (Input) = 0.0 or else Selects_Limit (Multipliers (Input), Lower (Input), Upper (Input)))
+   with
+     Ghost,
+     Pre =>
+       Lower'First = Multipliers'First
+       and then Lower'Last = Multipliers'Last
+       and then Upper'First = Multipliers'First
+       and then Upper'Last = Multipliers'Last;
+
+   --  A slack has only a lower limit.
+   function Select_Slack_Limits (Multipliers : Vector) return Boolean
+   is (for all Slack in Multipliers'Range => Multipliers (Slack) <= 0.0)
+   with Ghost;
+
+   function Select_Row_Limits (Multipliers : Vector; Rows : Row_Vector) return Boolean
+   is (for all Index in Multipliers'Range =>
+         Multipliers (Index) = 0.0 or else Selects_Limit (Multipliers (Index), Rows (Index).Lower, Rows (Index).Upper))
+   with Ghost, Pre => Rows'First = Multipliers'First and then Rows'Last = Multipliers'Last;
+
+   --  True if each multiplier that is not zero belongs to a limit that exists.
+   function Has_Correct_Signs (Given : Problem; Answer : Solution) return Boolean
+   is (Select_Input_Limits (Answer.Input_Multipliers, Given.Input_Lower, Given.Input_Upper)
+       and then Select_Slack_Limits (Answer.Slack_Multipliers)
+       and then Select_Row_Limits (Answer.Row_Multipliers, Given.Rows))
+   with Ghost, Pre => Same_Sizes (Given, Answer);
 
    --  Before the call, the multipliers in Answer are the start. Zeros give a cold start, and the multipliers of a
    --  similar problem give a warm start. The inputs and the slacks have no effect. After the call, Answer is the last
@@ -112,6 +119,12 @@ package Merit.Solver with SPARK_Mode is
        and then Work.Capacity = Given.Input_Count + Given.Slack_Count + 1,
      Post                =>
        Answer'Valid_Scalars
-       and then (if Status /= Invalid_Data then Iterations <= Limits.Max_Iterations else Iterations = 0);
+       and then (if Status = Invalid_Data
+                 then Iterations = 0
+                 else
+                   Given'Valid_Scalars
+                   and then Limits'Valid_Scalars
+                   and then Iterations <= Limits.Max_Iterations
+                   and then Has_Correct_Signs (Given, Answer));
 
 end Merit.Solver;

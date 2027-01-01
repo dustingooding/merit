@@ -1,13 +1,14 @@
 # merit
 
-`merit` is a library for real-time control, written in Ada/SPARK. It will solve strictly convex quadratic programs and
-check each solution with proven code.
+`merit` is a library for real-time control, written in Ada/SPARK. It solves strictly convex quadratic programs and
+checks each solution with proven code.
 
-**Status: early release.** The checker is ready for evaluation, from Ada, C and C++. Its interfaces can change before
-version 1.0. The solver does not exist yet.
+**Status: early release.** The checker is ready for evaluation, from Ada, C and C++. The solver is ready for evaluation
+from Ada. The interfaces can change before version 1.0.
 
 - [Theory of the checker](theory.md): the values that the checker calculates, and what they show
 - [Problem](problem.md): the problem, the solution, and the layout of the recorded problems
+- [Method of the solver](solver.md): how the solver works, and the meaning of its results
 - [C++ interface](cpp-interface.md): how C++ programs use the checker
 - [C interface](c-interface.md): how C programs use the checker
 - [Rounding](rounding.md): how floating-point calculations give proven intervals

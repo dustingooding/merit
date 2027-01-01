@@ -1,10 +1,10 @@
 # merit
 
-`merit` is a library for real-time control, written in Ada/SPARK. It will solve strictly convex quadratic programs
-(QPs) and check each solution with proven code.
+`merit` is a library for real-time control, written in Ada/SPARK. It solves strictly convex quadratic programs (QPs)
+and checks each solution with proven code.
 
-**Status: early release.** The checker is ready for evaluation, from Ada, C and C++. Its interfaces can change before
-version 1.0. The solver does not exist yet.
+**Status: early release.** The checker is ready for evaluation, from Ada, C and C++. The solver is ready for evaluation
+from Ada. The interfaces can change before version 1.0.
 
 ## Design
 
@@ -19,6 +19,10 @@ These values bound the error of the solution. [docs/theory.md](docs/theory.md) g
 The checker also uses floating-point arithmetic, so it calculates intervals that contain the exact values.
 [docs/rounding.md](docs/rounding.md) describes the method.
 
+The solver uses a dual active-set method with a warm start. The caller sets the largest number of iterations. No proof
+shows that the solver finds the optimum, so give each solution to the checker. [docs/solver.md](docs/solver.md)
+describes the method.
+
 [docs/problem.md](docs/problem.md) defines the problem and the solution.
 [docs/cpp-interface.md](docs/cpp-interface.md) describes the use from C++, and
 [docs/c-interface.md](docs/c-interface.md) the use from C.
@@ -29,10 +33,13 @@ The library does not allocate memory, does not raise exceptions, and does not us
 
 | Claim | Evidence |
 |---|---|
-| The library has no run-time errors, for any bits in the problem, the solution and the tolerances. | Proven by GNATprove |
+| The library has no run-time errors, for any bits in the problem, the solution, the tolerances and the limits of the solver. | Proven by GNATprove |
 | The measured residual and the measured change of the limits are not below the exact values. | Proven by GNATprove, and tested against rational arithmetic |
 | The deviation of the factorization from the Hessian is within the bound that theorem 3 needs. | Proven by GNATprove |
 | If the checker accepts a solution, the exact residual and the exact change of the limits meet the tolerances of the caller. | Proven by GNATprove |
+| The solver stops after at most the number of iterations that the caller permits. | Proven by GNATprove |
+| Each multiplier of the solver belongs to a limit that exists. | Proven by GNATprove |
+| The solver finds the optimum. | Tested only. The checker examines each solution. |
 | The measured values are near the exact values. | Tested only |
 | The checker accepts correct solutions and rejects incorrect solutions of recorded problems. | Tested only |
 | The C and C++ interfaces give the data of the caller to the checker without a change. | Tested only |
