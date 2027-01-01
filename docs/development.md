@@ -78,7 +78,8 @@ these 45. `Merit.Solver` must solve all 96, also with changed data and from othe
 | Path | Content |
 |---|---|
 | `src/` | The library |
-| `c_api/` | The C and C++ headers, and the C interface |
+| `c_api/` | The C interface |
+| `c_api/include/merit/` | The C and C++ headers |
 | `tests/` | The tests, a separate Alire crate |
 | `tests/c/` | The tests of the C interface from C |
 | `tests/cpp/` | The tests of the C++ interface |
