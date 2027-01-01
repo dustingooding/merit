@@ -12,6 +12,10 @@ with Recordings;                             use Recordings;
 
 procedure Test_Recorded is
 
+   --  The content of the file. docs/development.md states the same numbers.
+   Expected_Problems         : constant := 96;
+   Expected_Iteration_Limits : constant := 45;
+
    --  Half of the smallest weight on the diagonal of the Hessian
    Claim : constant := 0.05;
 
@@ -72,12 +76,22 @@ procedure Test_Recorded is
       end if;
    end Test;
 
-   Source : File;
+   Source           : File;
+   Iteration_Limits : Natural := 0;
 begin
    Open (Source, Ada.Command_Line.Argument (1));
+   Check (Recordings.Count (Source) = Expected_Problems, "the file contains all recorded problems");
    for Index in 1 .. Recordings.Count (Source) loop
-      Test (Read (Source, Name (Source, Index)), Name (Source, Index));
+      declare
+         Item : constant Recording := Read (Source, Name (Source, Index));
+      begin
+         Test (Item, Name (Source, Index));
+         if Item.Status = Iteration_Limit then
+            Iteration_Limits := @ + 1;
+         end if;
+      end;
    end loop;
+   Check (Iteration_Limits = Expected_Iteration_Limits, "DAQP stopped at the iteration limit for the expected number");
    Close (Source);
    Report;
 end Test_Recorded;

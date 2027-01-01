@@ -3,15 +3,22 @@ enable_language(C)
 enable_language(CXX)
 find_program(GNATPROVE_EXECUTABLE gnatprove HINTS ${ada_tools_hint} REQUIRED)
 
+# The time limit stops a test that hangs. The proof has no time limit, because its time depends on the changes.
+set(unit_test LABELS unit TIMEOUT 300)
+
 add_custom_target(merit_tests ALL
   COMMAND ${build_ada} -P ${CMAKE_CURRENT_SOURCE_DIR}/merit_tests.gpr
   COMMENT "Building the tests"
   VERBATIM)
 add_dependencies(merit_tests merit)
 
-foreach(unit c_api checker enclosures solver)
-  add_test(NAME ${unit} COMMAND ${PROJECT_BINARY_DIR}/tests/test_${unit})
-  set_tests_properties(${unit} PROPERTIES LABELS unit)
+# Each test program in src/ is a test. If merit_tests.gpr does not build it, the test fails.
+file(GLOB test_programs CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/test_*.adb)
+foreach(test_program ${test_programs})
+  cmake_path(GET test_program STEM program)
+  string(REGEX REPLACE "^test_" "" unit ${program})
+  add_test(NAME ${unit} COMMAND ${PROJECT_BINARY_DIR}/tests/${program})
+  set_tests_properties(${unit} PROPERTIES ${unit_test})
 endforeach()
 
 add_executable(test_c_api_from_c c/test_c_api.c)
@@ -19,19 +26,19 @@ set_target_properties(test_c_api_from_c PROPERTIES C_STANDARD 11 C_EXTENSIONS OF
 target_compile_options(test_c_api_from_c PRIVATE -Wall -Wextra -Wpedantic -Werror)
 target_link_libraries(test_c_api_from_c PRIVATE merit::merit)
 add_test(NAME c_api_from_c COMMAND test_c_api_from_c)
-set_tests_properties(c_api_from_c PROPERTIES LABELS unit)
+set_tests_properties(c_api_from_c PROPERTIES ${unit_test})
 
 add_executable(test_cpp_api cpp/test_cpp_api.cpp)
 set_target_properties(test_cpp_api PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(test_cpp_api PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror)
 target_link_libraries(test_cpp_api PRIVATE merit::merit)
 add_test(NAME cpp_api COMMAND test_cpp_api)
-set_tests_properties(cpp_api PROPERTIES LABELS unit)
+set_tests_properties(cpp_api PROPERTIES ${unit_test})
 
 add_test(NAME no_external_symbols
   COMMAND ${CMAKE_COMMAND} -DLIBRARY=${library_file} -DNM=${ada_tools_dir}/nm
           -P ${CMAKE_CURRENT_SOURCE_DIR}/check_no_external_symbols.cmake)
-set_tests_properties(no_external_symbols PROPERTIES LABELS unit)
+set_tests_properties(no_external_symbols PROPERTIES ${unit_test})
 
 add_test(NAME proof
   COMMAND ${with_ada_tools} ${GNATPROVE_EXECUTABLE} -P ${PROJECT_SOURCE_DIR}/merit.gpr -j${jobs} ${project_options})
@@ -55,7 +62,7 @@ if(MERIT_RUST_TESTS)
     VERBATIM)
   add_dependencies(rust_tests merit)
   add_test(NAME rust_api COMMAND ${cargo_test})
-  set_tests_properties(rust_api PROPERTIES LABELS unit)
+  set_tests_properties(rust_api PROPERTIES ${unit_test})
 endif()
 
 # The recorded problems are in an HDF5 file.
@@ -81,6 +88,6 @@ if(MERIT_RECORDED_TESTS)
     add_test(NAME ${test}
       COMMAND ${PROJECT_BINARY_DIR}/recorded_tests/test_${test}
               ${CMAKE_CURRENT_SOURCE_DIR}/recorded/data/recorded.h5)
-    set_tests_properties(${test} PROPERTIES LABELS unit)
+    set_tests_properties(${test} PROPERTIES ${unit_test})
   endforeach()
 endif()

@@ -28,8 +28,10 @@ set_target_properties(merit::merit PROPERTIES
   INTERFACE_INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/c_api/include)
 add_dependencies(merit::merit merit)
 
-# A project that uses merit with FetchContent gets the library only.
-if(PROJECT_IS_TOP_LEVEL)
+# A project that uses merit with FetchContent gets the library only. Do not replace the option by include(CTest): it
+# stops each test without a time limit after 25 minutes, and the proof can need more.
+option(BUILD_TESTING "Build the tests and add the proof, if merit is the top-level project." ON)
+if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
   enable_testing()
   add_subdirectory(tests)
 endif()

@@ -2,6 +2,8 @@
 
 ## Tools
 
+CI builds, tests and proves `merit` on Ubuntu 24.04 with an x86-64 processor. Other platforms are not tested.
+
 The build needs CMake 3.25 or later, Make, a C and a C++20 compiler for the tests, and these Ada tools:
 
 | Tool | Version |
@@ -22,6 +24,9 @@ without these tests, configure with `-DMERIT_RECORDED_TESTS=OFF`. The library it
 The tests of the Rust interface need Rust 1.85 or later. To build without these tests, configure with
 `-DMERIT_RUST_TESTS=OFF`.
 
+To build only the library, configure with `-DBUILD_TESTING=OFF`. This build needs all Ada tools, but no C or C++
+compiler, Rust or HDF5. It has no tests and no proof.
+
 CMake looks in `~/.alire/bin` first, then on the `PATH`. Do not add `~/.alire/bin` to the `PATH`: it also contains
 `gcc` and `g++`, which would replace the system compilers.
 
@@ -35,6 +40,15 @@ CMake looks in `~/.alire/bin` first, then on the `PATH`. Do not add `~/.alire/bi
 | `ctest --preset=unit` | Runs the tests only. |
 | `ctest --preset=proof` | Runs the proof only. |
 
+The preset `sanitize` runs the tests of the C and C++ interfaces with AddressSanitizer and UndefinedBehaviorSanitizer, in
+`out/build/sanitize`. The sanitizers examine the tests and the headers, but not the Ada code:
+
+```sh
+cmake --preset=sanitize
+cmake --build --preset=sanitize
+ctest --preset=sanitize
+```
+
 The proof fails if GNATprove cannot prove a check. The first proof takes approximately 30 minutes. After a change,
 GNATprove uses the results of the checks that did not change.
 
@@ -47,11 +61,14 @@ Ada projects can also use `merit` as an Alire crate. To build the crate and its 
 3. Write the body.
 4. Change the body in ways that make it incorrect. Make sure that the proof fails each time.
 
+To add a test program in Ada, write `tests/src/test_<name>.adb` and add it to `tests/merit_tests.gpr` and
+`tests/alire.toml`. CMake finds the file, and the test fails if `merit_tests.gpr` does not build it.
+
 ## Recorded problems
 
 `tests/recorded/data/recorded.h5` contains 96 problems of the vehicle controller in `ugv-nav`, with the solutions of the
 solver DAQP. DAQP stopped at its iteration limit for 45 of them. The checker must accept the other 51 and reject
-these 45. `Merit.Solver` must solve all 96, also with changed data and from other starts.
+these 45. The test `recorded` also compares these numbers with the content of the file. `Merit.Solver` must solve all 96, also with changed data and from other starts.
 [Problem](problem.md#recorded-problems) describes the layout of the file. The tool `record_qps` in `ugv-nav` writes it.
 
 ## Rules for the library code

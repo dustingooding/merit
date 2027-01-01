@@ -10,12 +10,32 @@
       "name": "default",
       "generator": "Unix Makefiles",
       "binaryDir": "${sourceDir}/out/build/default"
+    },
+    {
+      "name": "sanitize",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/out/build/sanitize",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=all",
+        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=all",
+        "MERIT_RUST_TESTS": "OFF",
+        "MERIT_RECORDED_TESTS": "OFF"
+      }
     }
   ],
   "buildPresets": [
     {
       "name": "default",
       "configurePreset": "default"
+    },
+    {
+      "name": "sanitize",
+      "configurePreset": "sanitize",
+      "targets": [
+        "test_c_api_from_c",
+        "test_cpp_api"
+      ]
     }
   ],
   "testPresets": [
@@ -41,6 +61,18 @@
       "filter": {
         "include": {
           "label": "proof"
+        }
+      }
+    },
+    {
+      "name": "sanitize",
+      "configurePreset": "sanitize",
+      "output": {
+        "outputOnFailure": true
+      },
+      "filter": {
+        "include": {
+          "name": "^(c_api_from_c|cpp_api)$"
         }
       }
     }

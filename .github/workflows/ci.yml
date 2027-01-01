@@ -36,5 +36,22 @@ jobs:
       - name: Test
         run: ctest --preset=unit
 
+      # A Cargo project that uses the crate builds the library in this way, without CMake.
+      - name: Test the Rust crate without CMake
+        run: cargo test --locked --manifest-path rust/Cargo.toml
+
+      # Alire installs its own copy of the compiler. Without the selection, it uses the latest version.
+      - name: Build the Alire crates
+        working-directory: tests
+        run: |
+          ~/.alire/bin/alr --non-interactive toolchain --select gnat_native=16.1.0 gprbuild=26.0.1
+          ~/.alire/bin/alr --non-interactive build
+
+      - name: Test the C and C++ interfaces with sanitizers
+        run: |
+          cmake --preset=sanitize
+          cmake --build --preset=sanitize
+          ctest --preset=sanitize
+
       - name: Prove
         run: ctest --preset=proof
