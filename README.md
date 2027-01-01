@@ -3,8 +3,8 @@
 `merit` is a library for real-time control, written in Ada/SPARK. It solves strictly convex quadratic programs (QPs)
 and checks each solution with proven code.
 
-**Status: early release.** The solver and the checker are ready for evaluation, from Ada, C and C++. The
-interfaces can change before version 1.0.
+**Status: early release.** The solver and the checker are ready for evaluation, from Ada, C and C++. From Rust, only the
+checker is available. The interfaces can change before version 1.0.
 
 ## Design
 
@@ -24,8 +24,9 @@ shows that the solver finds the optimum, so give each solution to the checker. [
 describes the method.
 
 [docs/problem.md](docs/problem.md) defines the problem and the solution.
-[docs/cpp-interface.md](docs/cpp-interface.md) describes the use from C++, and
-[docs/c-interface.md](docs/c-interface.md) the use from C.
+[docs/cpp-interface.md](docs/cpp-interface.md) describes the use from C++,
+[docs/rust-interface.md](docs/rust-interface.md) the use from Rust, and [docs/c-interface.md](docs/c-interface.md) the
+use from C.
 
 The library does not allocate memory, does not raise exceptions, and does not use the Ada run-time library.
 
@@ -44,6 +45,7 @@ The library does not allocate memory, does not raise exceptions, and does not us
 | The checker accepts correct solutions and rejects incorrect solutions of recorded problems. | Tested only |
 | The C and C++ interfaces give the data of the caller to the solver and the checker without a change. | Tested only |
 | The C and C++ interfaces return the results without a change. | Tested only |
+| The Rust interface gives the data of the caller to the checker without a change. | Tested only |
 | The library needs no external symbols. | Tested only |
 | Theorems 1, 2 and 3 in `docs/theory.md` are correct. | Proven on paper |
 
@@ -57,6 +59,7 @@ These claims depend on the following assumptions:
 - An Ada caller obeys the preconditions. The compiled library does not check them.
 - A C or C++ caller obeys the rules of the [C interface](docs/c-interface.md#what-the-caller-must-do) or the
   [C++ interface](docs/cpp-interface.md#what-the-caller-must-do).
+- A Rust caller obeys the rules of the [Rust interface](docs/rust-interface.md#what-the-caller-must-do).
 
 ## Build
 
