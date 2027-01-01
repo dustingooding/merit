@@ -2,9 +2,11 @@
 
 Rust programs use the solver and the checker with the crate
 [`merit`](https://github.com/dustingooding/merit/tree/main/rust). Its functions are safe, and it has no dependencies. It
-needs Rust 1.85 or later and a target with 64-bit pointers. [problem.md](problem.md) defines the problem and the
-solution. [solver.md](solver.md) describes the solver, and [theory.md](theory.md#acceptance) shows what acceptance
-means.
+needs Rust 1.85 or later and a target with 64-bit pointers.
+
+- [Problem](problem.md) defines the problem and the solution.
+- [Method of the solver](solver.md) describes the solver.
+- [Theory of the checker](theory.md#acceptance) shows what acceptance means.
 
 ## Add merit to a Cargo project
 
@@ -13,11 +15,11 @@ means.
 merit = { git = "https://github.com/dustingooding/merit", rev = "<commit>" }
 ```
 
-The crate builds the library with `gprbuild`. The build needs the Ada tools in [development.md](development.md#tools),
-also GNATprove: its installation contains SPARKlib, which the contracts use. The build looks for the tools in
+The crate builds the library with `gprbuild`. The build needs all [Ada tools](development.md#tools). GNATprove is one of
+them, because its installation contains SPARKlib, which the contracts use. The build looks for the tools in
 `~/.alire/bin` first, then on the `PATH`.
 
-To use a library that exists, set the environment variable `MERIT_LIB_DIR` to the directory that contains `libmerit.a`.
+To use an existing library, set the environment variable `MERIT_LIB_DIR` to the directory that contains `libmerit.a`.
 Then the build does not need the Ada tools. The library and the crate must be from the same commit.
 
 ## Example
@@ -53,14 +55,17 @@ match checker.verify(&problem, &answer.as_solution(), &Tolerances { limit_move: 
 ```
 
 `solve` reads the start from `multipliers`, and writes all arrays of the answer. Thus each solve in this example starts
-from the answer before. To get a cold start, set the multipliers to zero.
+from the previous answer. To get a cold start, set the multipliers to zero.
+
+`Solver::new` and `Checker::new` return the error `InvalidSizes` if a size is above 65,536.
 
 The checker also accepts the solution of a different solver. `Solution` contains views of constant data for this
 purpose.
 
-`curvature_claim` is the number `c` in [theory.md](theory.md#calculation-of-the-eigenvalue-bound). The solver does not
-use it. If it is above the smallest eigenvalue, the checker can reject correct solutions. If the weights of the problem
-can change, calculate the claim from the weights. Do not use a constant.
+`curvature_claim` is the number `c` of the [eigenvalue bound](theory.md#calculation-of-the-eigenvalue-bound). Give a
+number that you expect to be below the smallest eigenvalue of the Hessian, for example half of the smallest weight on
+its diagonal. If the claim is too high, the checker can reject correct solutions. If the weights of the problem can
+change, calculate the claim from the weights. Do not use a constant. The solver does not use the claim.
 
 ## Rows
 
@@ -97,7 +102,7 @@ matrix with adjacent columns.
 ## Results of the solver
 
 `solve` returns `Ok` if the solver found a solution. This is the opinion of the solver, not a proof. Use the answer only
-if `verify` accepts it. The answer exists also after an error, and the checker can accept the last complete point.
+if `verify` accepts it. After some errors, the answer is the last complete point, which the checker can also accept.
 
 | `SolverFailure` | Meaning | Answer |
 |---|---|---|
@@ -127,7 +132,7 @@ of tolerance.
 `Finding::distance()` gives the value that the tolerance `distance` limits.
 
 A different solver can return small multipliers with the wrong sign, which cause `MissingLimit`.
-[problem.md](problem.md#solution) describes them.
+[Solution](problem.md#solution) describes them.
 
 ## What the caller must do
 

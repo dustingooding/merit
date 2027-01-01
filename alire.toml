@@ -1,5 +1,5 @@
 name = "merit"
-description = "Proven checker for solutions of strictly convex quadratic programs"
+description = "Solver and proven checker for strictly convex quadratic programs"
 version = "0.1.0"
 
 authors = ["dustingooding"]

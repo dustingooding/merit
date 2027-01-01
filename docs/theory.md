@@ -1,7 +1,7 @@
 # Theory of the checker
 
 This document defines the values that the checker calculates and proves what they show. All arithmetic in this
-document is exact. [rounding.md](rounding.md) describes the floating-point calculation.
+document is exact. [Rounding](rounding.md) describes the floating-point calculation.
 
 `Merit.Checker` calculates the values. GNATprove proves that the calculated values are bounds of the exact values, and
 that the exact values of an accepted solution meet the [tolerances](#acceptance). The proofs in this document are on
@@ -88,8 +88,8 @@ If `d` is not zero, divide by `μ |d|`. If `d` is zero, the inequality holds. �
 
 ## Calculation of the eigenvalue bound
 
-The variables are the inputs `u` and the slacks `s`, as in [problem.md](problem.md). No term of the objective contains
-an input and a slack. Therefore, the smallest eigenvalue is the smaller one of these values:
+The variables are the inputs `u` and the slacks `s`, as in [Problem](problem.md). No term of the objective contains
+an input and a slack. Therefore, the smallest eigenvalue of `H` is the smaller one of these values:
 
 - the slack weight `w`
 - the smallest eigenvalue of the Hessian `H_u` of the `n` inputs
@@ -100,14 +100,17 @@ Then it calculates a bound `d` of all entries of the deviation:
 
     E = H_u - c I - L L'        |E_ij| <= d for each i and j
 
-**Theorem 3.** `λ_min(H_u) >= c - n d`.
+## Theorem 3
+
+`λ_min(H_u) >= c - n d`.
 
 **Proof.** `H_u = c I + L L' + E`. The matrix `L L'` has no negative eigenvalue. By the theorem of Gershgorin, no
 eigenvalue of the symmetric matrix `E` has an absolute value above its largest absolute row sum, which is at most
 `n d`. Therefore `v' H_u v >= (c - n d) |v|²` for each vector `v`. ∎
 
 The proof uses no property of `L`. Thus an error in `L` cannot cause a wrong bound. It only makes `d` larger. If `c` is
-above the smallest eigenvalue, no `L` with a small deviation exists, and `c - n d` is too low.
+above the smallest eigenvalue, the bound is still correct, but it is usually far below this eigenvalue, and can be
+negative.
 
 ## Acceptance
 
@@ -144,6 +147,9 @@ usable.
 
 ## Why the checker does not use the duality gap
 
-For a feasible point and dual feasible multipliers, the duality gap `δ` also bounds the distance to the optimum: `|x -
-y| <= sqrt(2 δ / μ)`. The square root makes this bound sensitive to rounding. For example, with `μ = 0.1`, a rounding
+For a feasible point and dual feasible multipliers, the duality gap `δ` also bounds the distance to the optimum:
+
+    |x - y| <= sqrt(2 δ / μ)
+
+The square root makes this bound sensitive to rounding. For example, with `μ = 0.1`, a rounding
 error of `1e-10` in `δ` gives a distance of approximately `4.5e-5`. The bound in theorem 2 is linear in the error.

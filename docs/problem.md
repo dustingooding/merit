@@ -1,7 +1,7 @@
 # Problem and recorded problems
 
-This document defines the problem and the solution that the checker accepts, and the layout of the recorded
-problems for the tests. The package `Merit.Problems` contains the types.
+This document defines the problem and the solution for the solver and the checker. It also defines the layout of the
+recorded problems for the tests. The package `Merit.Problems` contains the types.
 
 ## Problem
 
@@ -17,9 +17,10 @@ slack.
 
 | Item | Rule |
 |---|---|
+| Count | The numbers of inputs, forms, slacks and rows are in the range `0 .. 65536`. |
 | Index | Starts at 0. The value -1 means that the row does not use the second expression or the slack. |
 | Expression index | A value `i` below the number of inputs is the input `u_i`. The value `inputs + j` is the form `j`. |
-| Hessian `H` | Only the lower triangle counts. The entries above the diagonal must be valid numbers. |
+| Hessian `H` | Only the lower triangle counts. In Ada, the entries above the diagonal must also be valid numbers. The C interface does not read them. |
 | Slack weight `w` | More than zero. |
 | Limit | An upper limit of `1e30` or more, and a lower limit of `-1e30` or less, is no limit. |
 | Number | In the range `-2^100 .. 2^100`. IEEE infinities and NaN are not valid. |
@@ -35,7 +36,7 @@ exist, the checker rejects the solution with the status `Missing_Limit`. The cal
 before the check. This is safe for a multiplier of any size, because the theorems hold for all multipliers. If
 the solution needs the multiplier, the residual becomes large, and the checker rejects the solution.
 
-[theory.md](theory.md) uses one vector `x` for all variables. Here, `x` is `u` followed by `s`.
+[Theory of the checker](theory.md) uses one vector `x` for all variables. Here, `x` is `u` followed by `s`.
 
 ## Recorded problems
 

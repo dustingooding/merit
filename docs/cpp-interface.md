@@ -1,11 +1,13 @@
 # C++ interface
 
 C++20 programs use the solver and the checker with the header
-[`merit/merit.hpp`](https://github.com/dustingooding/merit/blob/main/c_api/include/merit/merit.hpp). It contains no
-raw pointers and has no dependencies. [problem.md](problem.md) defines the problem and the solution.
-[solver.md](solver.md) describes the solver, and [theory.md](theory.md#acceptance) shows what acceptance means.
+[`merit/merit.hpp`](https://github.com/dustingooding/merit/blob/main/c_api/include/merit/merit.hpp). Its types use
+`std::span` and not raw pointers. It needs only the C++ standard library and the C interface.
 
-[c-interface.md](c-interface.md#add-merit-to-a-cmake-project) shows how to add `merit` to a CMake project.
+- [Add merit to a CMake project](c-interface.md#add-merit-to-a-cmake-project) is the same for C and C++.
+- [Problem](problem.md) defines the problem and the solution.
+- [Method of the solver](solver.md) describes the solver.
+- [Theory of the checker](theory.md#acceptance) shows what acceptance means.
 
 ## Example
 
@@ -40,17 +42,20 @@ if (not result.accepted()) {
 ```
 
 `solve` reads the start from `multipliers`, and writes all arrays of the answer. Thus each solve in this example starts
-from the answer before. To get a cold start, set the multipliers to zero.
+from the previous answer. To get a cold start, set the multipliers to zero.
+
+The constructors throw `std::invalid_argument` if a size is negative or above 65,536.
 
 The checker also accepts the solution of a different solver. `merit::Solution` contains views of constant data for this
 purpose.
 
-`curvature_claim` is the number `c` in [theory.md](theory.md#calculation-of-the-eigenvalue-bound).
-The solver does not use it. If it is above the smallest eigenvalue, the checker can reject correct solutions. If the
-weights of the problem can change, calculate the claim from the weights. Do not use a constant.
+`curvature_claim` is the number `c` of the [eigenvalue bound](theory.md#calculation-of-the-eigenvalue-bound). Give a
+number that you expect to be below the smallest eigenvalue of the Hessian, for example half of the smallest weight on
+its diagonal. If the claim is too high, the checker can reject correct solutions. If the weights of the problem can
+change, calculate the claim from the weights. Do not use a constant. The solver does not use the claim.
 
 A different solver can return small multipliers with the wrong sign, which cause the status `missing_limit`.
-[problem.md](problem.md#solution) describes them.
+[Solution](problem.md#solution) describes them.
 
 ## Matrices
 
@@ -86,8 +91,8 @@ auto view(const Eigen::PlainObjectBase<Derived>& matrix) -> merit::Matrix
 and [`merit_verify`](c-interface.md#verify). `SolverResult::solved()` is the opinion of the solver, not a proof.
 Only `Result::accepted()` shows that a solution meets the tolerances.
 
-`Result::finding` is empty if the
-measured values have no meaning. `Finding::distance()` gives the value that the tolerance `distance` limits.
+`Result::finding` is empty if the measured values have no meaning. `Finding::distance()` gives the value that the
+tolerance `distance` limits.
 
 If the size of an array or a matrix is not the size of the solver or the checker, the status is `invalid_call`. The
 functions do not read or write the data in this case.

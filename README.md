@@ -28,7 +28,12 @@ describes the method.
 [docs/rust-interface.md](docs/rust-interface.md) the use from Rust, and [docs/c-interface.md](docs/c-interface.md) the
 use from C.
 
-The library does not allocate memory, does not raise exceptions, and does not use the Ada run-time library.
+The library does not allocate memory, does not raise exceptions, and does not use the Ada run-time library. The
+C++ and Rust interfaces allocate memory, but only when the program makes a solver or a checker. The C++ constructors can
+throw.
+
+Ada programs use the packages [`Merit.Solver`](src/merit-solver.ads) and [`Merit.Checker`](src/merit-checker.ads)
+directly. The contracts in these files state what the caller must do.
 
 ## Assurance
 
@@ -36,7 +41,7 @@ The library does not allocate memory, does not raise exceptions, and does not us
 |---|---|
 | The library has no run-time errors, for any bits in the problem, the solution, the tolerances and the limits of the solver. | Proven by GNATprove |
 | The measured residual and the measured change of the limits are not below the exact values. | Proven by GNATprove, and tested against rational arithmetic |
-| The deviation of the factorization from the Hessian is within the bound that theorem 3 needs. | Proven by GNATprove |
+| The deviation of the factorization from the Hessian is within the bound that [theorem 3](docs/theory.md#theorem-3) needs. | Proven by GNATprove |
 | If the checker accepts a solution, the exact residual and the exact change of the limits meet the tolerances of the caller. | Proven by GNATprove |
 | The solver stops after at most the number of iterations that the caller permits. | Proven by GNATprove |
 | Each multiplier of the solver belongs to a limit that exists. | Proven by GNATprove |
