@@ -37,6 +37,27 @@ add_test(NAME proof
   COMMAND ${with_ada_tools} ${GNATPROVE_EXECUTABLE} -P ${PROJECT_SOURCE_DIR}/merit.gpr -j${jobs} ${project_options})
 set_tests_properties(proof PROPERTIES LABELS proof)
 
+# Cargo builds the crate in rust/ with the library of this build.
+option(MERIT_RUST_TESTS "Build the tests of the Rust interface. They need Cargo." ON)
+if(MERIT_RUST_TESTS)
+  find_program(CARGO_EXECUTABLE cargo HINTS $ENV{HOME}/.cargo/bin)
+  if(NOT CARGO_EXECUTABLE)
+    message(FATAL_ERROR "The tests of the Rust interface need Cargo: install Rust or set MERIT_RUST_TESTS=OFF")
+  endif()
+  cmake_path(GET library_file PARENT_PATH library_dir)
+  set(cargo_test
+    ${CMAKE_COMMAND} -E env MERIT_LIB_DIR=${library_dir} CARGO_TARGET_DIR=${PROJECT_BINARY_DIR}/rust
+    ${CARGO_EXECUTABLE} test --quiet --locked --manifest-path ${PROJECT_SOURCE_DIR}/rust/Cargo.toml)
+
+  add_custom_target(rust_tests ALL
+    COMMAND ${cargo_test} --no-run
+    COMMENT "Building the tests of the Rust interface"
+    VERBATIM)
+  add_dependencies(rust_tests merit)
+  add_test(NAME rust_api COMMAND ${cargo_test})
+  set_tests_properties(rust_api PROPERTIES LABELS unit)
+endif()
+
 # The recorded problems are in an HDF5 file.
 option(MERIT_RECORDED_TESTS "Build the tests with recorded problems. They need the HDF5 C library." ON)
 if(MERIT_RECORDED_TESTS)

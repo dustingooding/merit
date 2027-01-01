@@ -1,0 +1,14 @@
+[package]
+name = "merit"
+description = "Proven checker for solutions of strictly convex quadratic programs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "Apache-2.0 WITH LLVM-exception"
+repository = "https://github.com/dustingooding/merit"
+links = "merit"
+publish = false
+
+[lints.rust]
+missing_docs = "deny"
+warnings = "deny"

@@ -19,6 +19,9 @@ alr install gnat_native=16.1.0 gprbuild=26.0.1 gnatprove=16.1.0
 The tests with recorded problems need the HDF5 C library. On Ubuntu, install the package `libhdf5-dev`. To build
 without these tests, configure with `-DMERIT_RECORDED_TESTS=OFF`. The library itself does not use HDF5.
 
+The tests of the Rust interface need Rust 1.85 or later. To build without these tests, configure with
+`-DMERIT_RUST_TESTS=OFF`.
+
 CMake looks in `~/.alire/bin` first, then on the `PATH`. Do not add `~/.alire/bin` to the `PATH`: it also contains
 `gcc` and `g++`, which would replace the system compilers.
 
@@ -80,6 +83,7 @@ these 45. `Merit.Solver` must solve all 96, also with changed data and from othe
 | `src/` | The library |
 | `c_api/` | The C interface |
 | `c_api/include/merit/` | The C and C++ headers |
+| `rust/` | The Rust interface and its tests, a Cargo crate |
 | `tests/` | The tests, a separate Alire crate |
 | `tests/c/` | The tests of the C interface from C |
 | `tests/cpp/` | The tests of the C++ interface |
