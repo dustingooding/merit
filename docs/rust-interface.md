@@ -106,7 +106,7 @@ if `verify` accepts it. After some errors, the answer is the last complete point
 
 | `SolverFailure` | Meaning | Answer |
 |---|---|---|
-| `IterationLimit` | The solver stopped after `max_iterations`. | The last complete point |
+| `IterationLimit { iterations }` | The solver stopped after `max_iterations`. | The last complete point |
 | `Infeasible { iterations }` | The limits contradict each other. | The last complete point |
 | `NotConvex` | The Hessian is not positive definite, or the slack weight is not more than zero. | Zeros |
 | `InvalidData` | A number or an index of the problem is not valid, or `violation` is negative or not valid. | Zeros |
