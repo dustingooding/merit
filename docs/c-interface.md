@@ -1,10 +1,10 @@
 # C interface
 
-C programs use the checker with the header
+C programs use the solver and the checker with the header
 [`merit/merit.h`](https://github.com/dustingooding/merit/blob/main/c_api/include/merit/merit.h)
 and the static library `libmerit.a`. [problem.md](problem.md) defines the problem and the solution.
-[theory.md](theory.md#acceptance) shows what acceptance means. For C++ programs, use the
-[C++ interface](cpp-interface.md): it finds more errors of the caller.
+[solver.md](solver.md) describes the solver, and [theory.md](theory.md#acceptance) shows what acceptance means. For C++
+programs, use the [C++ interface](cpp-interface.md): it finds more errors of the caller.
 
 ## Add merit to a CMake project
 
@@ -26,8 +26,49 @@ does not need an Ada run-time library.
 
 | Function | Result |
 |---|---|
+| `merit_solver_memory_size` | The number of bytes that `merit_solve` needs for a problem of a given size |
+| `merit_solve` | Solves a problem |
 | `merit_memory_size` | The number of bytes that `merit_verify` needs for a problem of a given size |
 | `merit_verify` | Measures a solution and compares it with the tolerances |
+
+The checker accepts the solution of any solver. The result of `merit_solve` is not proven, so give each answer to
+`merit_verify`.
+
+## Solve
+
+```c
+/* Once, before the control loop starts */
+size_t size =
+  merit_solver_memory_size(problem.input_count, problem.form_count, problem.slack_count, problem.row_count);
+void *memory = malloc(size);
+
+/* The arrays inputs, slacks and multipliers belong to the caller. Zeros in multipliers give a cold start. */
+merit_answer answer = { .inputs = inputs, .slacks = slacks, .multipliers = multipliers };
+merit_solver_limits limits = { .max_iterations = 500, .violation = 1e-7 };
+int32_t iterations;
+merit_solver_status status = merit_solve(&problem, &answer, &limits, memory, size, &iterations);
+
+merit_solution solution = { .inputs = inputs, .slacks = slacks, .multipliers = multipliers }; /* For merit_verify */
+```
+
+The array `multipliers` is input and output. The multipliers before the call are the start. For a warm start, keep the
+multipliers of the solution before. `merit_solve` does not read the arrays `inputs` and `slacks`. If a multiplier is not
+a valid number, the start is cold.
+
+| Result | Meaning | Arrays of the answer |
+|---|---|---|
+| `MERIT_SOLVER_SOLVED` | The solver found a solution. | The solution |
+| `MERIT_SOLVER_ITERATION_LIMIT` | The solver stopped after `max_iterations`. | The last complete point |
+| `MERIT_SOLVER_INFEASIBLE` | The limits contradict each other. | The last complete point |
+| `MERIT_SOLVER_NOT_CONVEX` | The Hessian is not positive definite, or the slack weight is not more than zero. | Zeros |
+| `MERIT_SOLVER_INVALID_DATA` | A number or an index of the problem is not valid, or a value in `limits` is negative or not valid. | Zeros |
+| `MERIT_SOLVER_TOO_LARGE` | An intermediate value is too large for the arithmetic. | The last complete point, or zeros |
+| `MERIT_SOLVER_INVALID_CALL` | A pointer, a count or the memory is not valid. | Not written |
+
+[solver.md](solver.md#use) describes the results and the value `violation`. The value of `MERIT_SOLVER_INVALID_CALL`
+is 0.
+
+## Verify
 
 ```c
 size_t size = merit_memory_size(problem.input_count, problem.form_count, problem.slack_count, problem.row_count);
@@ -56,16 +97,20 @@ The value of `MERIT_INVALID_CALL` is 0. Thus a status that is only set to zero d
 
 ## Memory
 
-- The library does not allocate memory. The caller allocates it once and uses it for each check.
-- A problem with 60 inputs, 91 forms, 90 slacks and 1,049 rows needs 182,208 bytes.
-- `merit_verify` copies the problem and the solution to this memory. For a problem of this size, the copy takes
-  approximately 100,000 instructions, and the check takes approximately 1.3 million.
-- Threads can call `merit_verify` at the same time if each thread has its own memory.
+- The library does not allocate memory. The caller allocates it once and uses it for each call.
+- For a problem with 60 inputs, 91 forms, 90 slacks and 1,049 rows, `merit_solve` needs 506,984 bytes, and
+  `merit_verify` needs 182,208 bytes.
+- The content of the memory has no meaning between two calls. Thus both functions can use the same memory, if it is
+  large enough for both.
+- Both functions copy the problem and the solution to this memory. For a problem of this size, the copy takes
+  approximately 100,000 instructions. `merit_verify` takes approximately 1.3 million more. `merit_solve`
+  takes approximately 2 to 3 million more with one iteration, and 0.12 million for each further iteration.
+- Threads can call the functions at the same time if each thread has its own memory.
 
 ## Conventions
 
 - Matrices are in row-major order.
-- `merit_verify` reads only the lower triangle of the Hessian.
+- The functions read only the lower triangle of the Hessian.
 - A limit of `1e30` or more is no limit, but an IEEE infinity is invalid data.
 
 ## What the caller must do
@@ -75,5 +120,6 @@ finds null pointers. The caller must make sure that:
 
 - each pointer points to an array with the stated number of elements, aligned for its type
 - the memory does not overlap the other arguments
+- the arrays of `merit_answer` do not overlap the other arguments
 - no other thread changes the arguments during the call
 - the processor rounds to nearest, and does not replace subnormal numbers with zero
