@@ -18,7 +18,8 @@ package Merit.Arithmetic with SPARK_Mode is
    --  The range of the argument of a square root
    subtype Radicand is Long_Float range -2.0 ** 295 .. 2.0 ** 295;
 
-   --  Approximately the square root. The accuracy is not proven.
+   --  Approximately the square root of a value in the range 2.0 ** (-200) .. 2.0 ** 200, and zero for other values. The
+   --  range and the accuracy are not proven.
    function Square_Root (Value : Radicand) return Factor
    with Global => null, Pre => Value > 0.0, Post => Square_Root'Result >= 0.0;
 
