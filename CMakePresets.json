@@ -75,6 +75,15 @@
           "name": "^(c_api_from_c|cpp_api)$"
         }
       }
+    },
+    {
+      "name": "theory",
+      "inherits": "default",
+      "filter": {
+        "include": {
+          "label": "theory"
+        }
+      }
     }
   ]
 }
