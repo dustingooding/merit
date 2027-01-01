@@ -1,7 +1,22 @@
-use crate::checker::Rejection;
 use crate::ffi;
 use crate::matrix::{Matrix, Shape};
-use crate::problem::{Problem, Sizes, Solution};
+use crate::problem::{Answer, InvalidSizes, Problem, Sizes, Solution};
+
+/// A part of the data does not have the size that the sizes of the problem need.
+pub struct WrongSize {
+    pub field: &'static str,
+}
+
+/// Allocates the memory for a function of the C interface. `memory_size` returns 0 bytes for invalid sizes.
+pub fn allocate(
+    sizes: Sizes,
+    memory_size: extern "C" fn(i32, i32, i32, i32) -> usize,
+) -> Result<Vec<f64>, InvalidSizes> {
+    let count = |size: usize| i32::try_from(size).map_err(|_| InvalidSizes);
+    let bytes = memory_size(count(sizes.inputs)?, count(sizes.forms)?, count(sizes.slacks)?, count(sizes.rows)?);
+    // The elements are f64 for the alignment.
+    if bytes == 0 { Err(InvalidSizes) } else { Ok(vec![0.0; bytes.div_ceil(size_of::<f64>())]) }
+}
 
 /// Gives problems of one size to the C interface.
 pub struct ProblemLayout {
@@ -22,7 +37,7 @@ impl ProblemLayout {
     }
 
     /// Examines the sizes, and gives pointers to the data of the caller and of this object.
-    pub fn convert_problem(&mut self, problem: &Problem) -> Result<ffi::Problem, Rejection> {
+    pub fn convert_problem(&mut self, problem: &Problem) -> Result<ffi::Problem, WrongSize> {
         let Sizes { inputs, forms, slacks, rows } = self.sizes;
         require("hessian", problem.hessian.has_shape(Shape { rows: inputs, columns: inputs }))?;
         require("gradient", problem.gradient.len() == inputs)?;
@@ -47,12 +62,8 @@ impl ProblemLayout {
     }
 
     /// Examines the sizes, and gives pointers to the data of the caller.
-    pub fn convert_solution(&self, solution: &Solution) -> Result<ffi::Solution, Rejection> {
-        let Sizes { inputs, slacks, rows, .. } = self.sizes;
-        require("inputs", solution.inputs.len() == inputs)?;
-        require("slacks", solution.slacks.len() == slacks)?;
-        require("multipliers", solution.multipliers.len() == inputs + slacks + rows)?;
-
+    pub fn convert_solution(&self, solution: &Solution) -> Result<ffi::Solution, WrongSize> {
+        self.require_solution_sizes(solution)?;
         Ok(ffi::Solution {
             inputs: solution.inputs.as_ptr(),
             slacks: solution.slacks.as_ptr(),
@@ -60,7 +71,24 @@ impl ProblemLayout {
         })
     }
 
-    /// Copies only the lower triangle. The checker does not read the other entries.
+    /// Examines the sizes, and gives pointers to the data of the caller.
+    pub fn convert_answer(&self, answer: &mut Answer) -> Result<ffi::Answer, WrongSize> {
+        self.require_solution_sizes(&answer.as_solution())?;
+        Ok(ffi::Answer {
+            inputs: answer.inputs.as_mut_ptr(),
+            slacks: answer.slacks.as_mut_ptr(),
+            multipliers: answer.multipliers.as_mut_ptr(),
+        })
+    }
+
+    fn require_solution_sizes(&self, solution: &Solution) -> Result<(), WrongSize> {
+        let Sizes { inputs, slacks, rows, .. } = self.sizes;
+        require("inputs", solution.inputs.len() == inputs)?;
+        require("slacks", solution.slacks.len() == slacks)?;
+        require("multipliers", solution.multipliers.len() == inputs + slacks + rows)
+    }
+
+    /// Copies only the lower triangle. The library does not read the other entries.
     fn hessian_by_rows<'a>(&'a mut self, hessian: &Matrix<'a>) -> &'a [f64] {
         if let Some(elements) = hessian.adjacent_rows() {
             return elements;
@@ -88,6 +116,6 @@ impl ProblemLayout {
     }
 }
 
-fn require(field: &'static str, has_correct_size: bool) -> Result<(), Rejection> {
-    if has_correct_size { Ok(()) } else { Err(Rejection::WrongSize { field }) }
+fn require(field: &'static str, has_correct_size: bool) -> Result<(), WrongSize> {
+    if has_correct_size { Ok(()) } else { Err(WrongSize { field }) }
 }

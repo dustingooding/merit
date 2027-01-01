@@ -1,3 +1,6 @@
+use std::error::Error;
+use std::fmt;
+
 use crate::matrix::Matrix;
 
 /// An upper limit of this value or more, and a lower limit of the negative value or less, is no limit.
@@ -18,13 +21,25 @@ pub struct Sizes {
     pub rows: usize,
 }
 
+/// A number in [`Sizes`] is above 65,536.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidSizes;
+
+impl fmt::Display for InvalidSizes {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a size is above 65,536")
+    }
+}
+
+impl Error for InvalidSizes {}
+
 /// A pair of limits for a sum of one or two expressions and a slack:
 ///
 /// `lower <= c1 * e[first] + c2 * e[second] + c3 * s[slack] <= upper`
 ///
 /// The expressions `e` are the inputs, then the forms. Thus the form `j` has the index `inputs + j`. All indexes start
-/// at 0. If an index does not exist, the checker rejects the solution with
-/// [`Rejection::InvalidData`](crate::Rejection::InvalidData).
+/// at 0. If an index does not exist, the solver and the checker report invalid
+/// data.
 ///
 /// ```
 /// # use merit::Row;
@@ -88,7 +103,8 @@ impl Row {
     }
 }
 
-/// An index that is too large for the C interface becomes the largest one. No problem has it, thus the checker finds it.
+/// An index that is too large for the C interface becomes the largest one. No problem has it, thus the
+/// library finds it.
 const fn to_c_index(index: usize) -> i32 {
     if index > i32::MAX as usize { i32::MAX } else { index as i32 }
 }
@@ -111,7 +127,8 @@ pub struct Problem<'a> {
     /// The rows.
     pub rows: &'a [Row],
     /// A number that the caller expects to be below the smallest eigenvalue of the Hessian, for example half of the
-    /// smallest weight on its diagonal. The checker does not trust it.
+    /// smallest weight on its diagonal. The checker does not trust it, and the solver does not
+    /// use it.
     pub curvature_claim: f64,
 }
 
@@ -124,4 +141,26 @@ pub struct Solution<'a> {
     pub slacks: &'a [f64],
     /// One multiplier for each input, then for each slack, then for each row.
     pub multipliers: &'a [f64],
+}
+
+/// The arrays that the solver writes.
+///
+/// The multipliers are also the start of the solver. Zeros give a cold start, and the multipliers of a similar problem
+/// give a warm start. The solver does not read the inputs and the slacks.
+#[derive(Debug)]
+pub struct Answer<'a> {
+    /// One value for each input.
+    pub inputs: &'a mut [f64],
+    /// One value for each slack.
+    pub slacks: &'a mut [f64],
+    /// One multiplier for each input, then for each slack, then for each row.
+    pub multipliers: &'a mut [f64],
+}
+
+impl Answer<'_> {
+    /// A view of the answer for [`Checker::verify`](crate::Checker::verify).
+    #[must_use]
+    pub fn as_solution(&self) -> Solution<'_> {
+        Solution { inputs: self.inputs, slacks: self.slacks, multipliers: self.multipliers }
+    }
 }

@@ -2,8 +2,8 @@ use std::error::Error;
 use std::fmt;
 
 use crate::ffi;
-use crate::layout::ProblemLayout;
-use crate::problem::{Problem, Sizes, Solution};
+use crate::layout::{ProblemLayout, WrongSize, allocate};
+use crate::problem::{InvalidSizes, Problem, Sizes, Solution};
 
 /// The largest values that the checker accepts.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -81,21 +81,15 @@ impl fmt::Display for Rejection {
 
 impl Error for Rejection {}
 
-/// A number in [`Sizes`] is above 65,536.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidSizes;
-
-impl fmt::Display for InvalidSizes {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a size is above 65,536")
+impl From<WrongSize> for Rejection {
+    fn from(WrongSize { field }: WrongSize) -> Self {
+        Self::WrongSize { field }
     }
 }
 
-impl Error for InvalidSizes {}
-
 /// Checks solutions of problems of one size.
 pub struct Checker {
-    // The elements are f64 for the alignment. The content has no meaning.
+    // The content has no meaning.
     memory: Vec<f64>,
     layout: ProblemLayout,
 }
@@ -107,13 +101,8 @@ impl Checker {
     ///
     /// Returns [`InvalidSizes`] if a size is above 65,536.
     pub fn new(sizes: Sizes) -> Result<Self, InvalidSizes> {
-        let count = |size: usize| i32::try_from(size).map_err(|_| InvalidSizes);
-        let bytes =
-            ffi::merit_memory_size(count(sizes.inputs)?, count(sizes.forms)?, count(sizes.slacks)?, count(sizes.rows)?);
-        if bytes == 0 {
-            return Err(InvalidSizes);
-        }
-        Ok(Self { memory: vec![0.0; bytes.div_ceil(size_of::<f64>())], layout: ProblemLayout::new(sizes) })
+        let memory = allocate(sizes, ffi::merit_memory_size)?;
+        Ok(Self { memory, layout: ProblemLayout::new(sizes) })
     }
 
     /// Measures the solution and compares it with the tolerances. The result is `Ok` only if the checker accepts the

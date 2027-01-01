@@ -1,11 +1,10 @@
 # Rust interface
 
-Rust programs use the checker with the crate [`merit`](https://github.com/dustingooding/merit/tree/main/rust). Its
-functions are safe, and it has no dependencies. It needs Rust 1.85 or later and a target with 64-bit pointers.
-[problem.md](problem.md) defines the problem and the solution. [theory.md](theory.md#acceptance) shows what acceptance
+Rust programs use the solver and the checker with the crate
+[`merit`](https://github.com/dustingooding/merit/tree/main/rust). Its functions are safe, and it has no dependencies. It
+needs Rust 1.85 or later and a target with 64-bit pointers. [problem.md](problem.md) defines the problem and the
+solution. [solver.md](solver.md) describes the solver, and [theory.md](theory.md#acceptance) shows what acceptance
 means.
-
-The crate does not contain the solver.
 
 ## Add merit to a Cargo project
 
@@ -24,10 +23,15 @@ Then the build does not need the Ada tools. The library and the crate must be fr
 ## Example
 
 ```rust
-use merit::{Checker, Matrix, Problem, Row, Shape, Sizes, Solution, Tolerances};
+use merit::{Answer, Checker, Matrix, Problem, Row, Shape, Sizes, Solver, SolverLimits, Tolerances};
 
 // Once, before the control loop starts. This allocates all memory.
-let mut checker = Checker::new(Sizes { inputs: 60, forms: 91, slacks: 90, rows: 1049 })?;
+let sizes = Sizes { inputs: 60, forms: 91, slacks: 90, rows: 1049 };
+let mut solver = Solver::new(sizes)?;
+let mut checker = Checker::new(sizes)?;
+let mut inputs = vec![0.0; 60];
+let mut slacks = vec![0.0; 90];
+let mut multipliers = vec![0.0; 60 + 90 + 1049]; // zeros: the first start is cold
 
 // In the control loop. This allocates nothing.
 let problem = Problem {
@@ -40,16 +44,23 @@ let problem = Problem {
     rows: &rows, // a slice of Row
     curvature_claim: 0.05,
 };
-let solution = Solution { inputs: &inputs, slacks: &slacks, multipliers: &multipliers };
-match checker.verify(&problem, &solution, &Tolerances { limit_move: 1e-5, distance: 1e-6 }) {
+let mut answer = Answer { inputs: &mut inputs, slacks: &mut slacks, multipliers: &mut multipliers };
+let solved = solver.solve(&problem, &mut answer, &SolverLimits { max_iterations: 500, violation: 1e-7 });
+match checker.verify(&problem, &answer.as_solution(), &Tolerances { limit_move: 1e-5, distance: 1e-6 }) {
     Ok(finding) => { /* Use the solution. */ }
-    Err(rejection) => { /* Do not use the solution. The rejection shows the reason. */ }
+    Err(rejection) => { /* Do not use the solution. `solved` and `rejection` show the reason. */ }
 }
 ```
 
-`curvature_claim` is the number `c` in [theory.md](theory.md#calculation-of-the-eigenvalue-bound).
-If it is above the smallest eigenvalue, the checker can reject correct solutions. If the weights of the problem can
-change, calculate the claim from the weights. Do not use a constant.
+`solve` reads the start from `multipliers`, and writes all arrays of the answer. Thus each solve in this example starts
+from the answer before. To get a cold start, set the multipliers to zero.
+
+The checker also accepts the solution of a different solver. `Solution` contains views of constant data for this
+purpose.
+
+`curvature_claim` is the number `c` in [theory.md](theory.md#calculation-of-the-eigenvalue-bound). The solver does not
+use it. If it is above the smallest eigenvalue, the checker can reject correct solutions. If the weights of the problem
+can change, calculate the claim from the weights. Do not use a constant.
 
 ## Rows
 
@@ -64,7 +75,7 @@ The expressions are the inputs, then the forms. Thus the form `j` has the index 
 
 ## Matrices
 
-The type `Matrix` contains the order of the elements in memory. The checker accepts both orders.
+The type `Matrix` contains the order of the elements in memory. The solver and the checker accept both orders.
 
 | Function | Elements that are adjacent in memory |
 |---|---|
@@ -83,7 +94,22 @@ forms: Matrix::by_columns(&forms, Shape { rows: input_count, columns: form_count
 The crate gives a matrix with adjacent rows, and the rows of the problem, to the C interface without a copy. It copies a
 matrix with adjacent columns.
 
-## Results
+## Results of the solver
+
+`solve` returns `Ok` if the solver found a solution. This is the opinion of the solver, not a proof. Use the answer only
+if `verify` accepts it. The answer exists also after an error, and the checker can accept the last complete point.
+
+| `SolverFailure` | Meaning | Answer |
+|---|---|---|
+| `IterationLimit` | The solver stopped after `max_iterations`. | The last complete point |
+| `Infeasible { iterations }` | The limits contradict each other. | The last complete point |
+| `NotConvex` | The Hessian is not positive definite, or the slack weight is not more than zero. | Zeros |
+| `InvalidData` | A number or an index of the problem is not valid, or `violation` is negative or not valid. | Zeros |
+| `TooLarge { iterations }` | An intermediate value is too large for the arithmetic. | The last complete point, or zeros |
+| `WrongSize { field }` | This part of the problem or the answer does not have the size of the solver. | Not written |
+| `UnknownStatus(status)` | The library and the crate have different versions. | No meaning |
+
+## Results of the checker
 
 `verify` returns `Ok` only if the checker accepts the solution. Thus the operator `?` also stops a solution that is out
 of tolerance.
@@ -98,13 +124,16 @@ of tolerance.
 | `WrongSize { field }` | This part of the problem or the solution does not have the size of the checker. |
 | `UnknownStatus(status)` | The library and the crate have different versions. |
 
-`Finding::distance()` gives the value that the tolerance `distance` limits. [problem.md](problem.md#solution) describes
-small multipliers with the wrong sign, which cause `MissingLimit`.
+`Finding::distance()` gives the value that the tolerance `distance` limits.
+
+A different solver can return small multipliers with the wrong sign, which cause `MissingLimit`.
+[problem.md](problem.md#solution) describes them.
 
 ## What the caller must do
 
 The crate and the C interface are not in SPARK. The Rust compiler makes sure that the data exists during the call, and
-that no other thread changes it. It also prevents the use of one checker by two threads at the same time.
+that no other thread changes it. It makes sure that the answer does not overlap the other data. It also prevents the use
+of one solver or one checker by two threads at the same time.
 
 The caller must make sure that:
 

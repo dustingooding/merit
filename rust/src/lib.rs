@@ -1,14 +1,18 @@
-//! `merit` checks solutions of strictly convex quadratic programs with proven code. The checker is written in
-//! Ada/SPARK, and this crate is its Rust interface.
+//! `merit` solves strictly convex quadratic programs and checks each solution with proven code. The library is written
+//! in Ada/SPARK, and this crate is its Rust interface.
 //!
 //! [problem.md](https://github.com/dustingooding/merit/blob/main/docs/problem.md) defines the problem and the solution.
 //! [rust-interface.md](https://github.com/dustingooding/merit/blob/main/docs/rust-interface.md) describes this crate.
 //!
 //! ```
-//! use merit::{Checker, Matrix, Problem, Row, Shape, Sizes, Solution, Tolerances};
+//! use merit::{Answer, Checker, Matrix, Problem, Row, Shape, Sizes, Solver, SolverLimits, Tolerances};
 //!
 //! // Once, before the control loop starts. This allocates all memory.
-//! let mut checker = Checker::new(Sizes { inputs: 2, forms: 0, slacks: 0, rows: 1 })?;
+//! let sizes = Sizes { inputs: 2, forms: 0, slacks: 0, rows: 1 };
+//! let mut solver = Solver::new(sizes)?;
+//! let mut checker = Checker::new(sizes)?;
+//! // The multipliers are zero, thus the first start is cold.
+//! let mut answer = Answer { inputs: &mut [0.0; 2], slacks: &mut [], multipliers: &mut [0.0; 3] };
 //!
 //! // Minimize u0² + u1² - 2 u0 - 4 u1, with u0 + u1 <= 2.
 //! let problem = Problem {
@@ -21,10 +25,10 @@
 //!     rows: &[Row::new(0, 1.0).with_second(1, 1.0).with_upper(2.0)],
 //!     curvature_claim: 1.0,
 //! };
-//! let solution = Solution { inputs: &[0.5, 1.5], slacks: &[], multipliers: &[0.0, 0.0, 1.0] };
 //!
-//! // In the control loop. This allocates nothing. The result is `Ok` only if the checker accepts the solution.
-//! let finding = checker.verify(&problem, &solution, &Tolerances { limit_move: 1e-5, distance: 1e-6 })?;
+//! // In the control loop. This allocates nothing. Only the checker decides if the answer is a solution.
+//! solver.solve(&problem, &mut answer, &SolverLimits { max_iterations: 100, violation: 1e-7 })?;
+//! let finding = checker.verify(&problem, &answer.as_solution(), &Tolerances { limit_move: 1e-5, distance: 1e-6 })?;
 //! assert!(finding.distance() <= 1e-6);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -37,7 +41,9 @@ mod ffi;
 mod layout;
 mod matrix;
 mod problem;
+mod solver;
 
-pub use checker::{Checker, Finding, InvalidSizes, Rejection, Tolerances};
+pub use checker::{Checker, Finding, Rejection, Tolerances};
 pub use matrix::{Matrix, Shape};
-pub use problem::{INFINITE_LIMIT, Problem, Row, Sizes, Solution};
+pub use problem::{Answer, INFINITE_LIMIT, InvalidSizes, Problem, Row, Sizes, Solution};
+pub use solver::{Solved, Solver, SolverFailure, SolverLimits};
