@@ -36,9 +36,10 @@ CMake looks in `~/.alire/bin` first, then on the `PATH`. Do not add `~/.alire/bi
 |---|---|
 | `cmake --preset=default` | Configures the build in `out/build/default`. |
 | `cmake --build --preset=default` | Builds the library and the tests. |
-| `ctest --preset=default` | Runs the tests and the proof. |
+| `ctest --preset=default` | Runs the tests and both proofs. |
 | `ctest --preset=unit` | Runs the tests only. |
-| `ctest --preset=proof` | Runs the proof only. |
+| `ctest --preset=proof` | Runs the proof of the library only. |
+| `ctest --preset=theory` | Runs the proof of the theory only. The library does not depend on it. |
 
 The preset `sanitize` runs the tests of the C and C++ interfaces with AddressSanitizer and UndefinedBehaviorSanitizer, in
 `out/build/sanitize`. The sanitizers examine the tests and the headers, but not the Ada code:
@@ -49,8 +50,8 @@ cmake --build --preset=sanitize
 ctest --preset=sanitize
 ```
 
-The proof fails if GNATprove cannot prove a check. The first proof takes approximately 30 minutes. After a change,
-GNATprove uses the results of the checks that did not change.
+A proof fails if GNATprove cannot prove a check. The first proof of the library takes approximately 30 minutes. After a
+change, GNATprove uses the results of the checks that did not change.
 
 Ada projects can also use `merit` as an Alire crate. To build the crate and its tests, run `alr build` in `tests/`.
 
@@ -101,6 +102,7 @@ these 45. The test `recorded` also compares these numbers with the content of th
 | `c_api/` | The C interface |
 | `c_api/include/merit/` | The C and C++ headers |
 | `rust/` | The Rust interface and its tests, a Cargo crate |
+| `theory/` | The machine proof of the [theory](theory.md), which is not complete. It is not a part of the library. |
 | `tests/` | The tests, a separate Alire crate |
 | `tests/c/` | The tests of the C interface from C |
 | `tests/cpp/` | The tests of the C++ interface |

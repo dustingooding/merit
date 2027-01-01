@@ -55,3 +55,19 @@ jobs:
 
       - name: Prove
         run: ctest --preset=proof
+
+  prove-theory:
+    name: Prove the theory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the Ada tools
+        uses: ./.github/actions/ada-tools
+
+      - name: Configure
+        run: cmake --preset=default -DMERIT_RECORDED_TESTS=OFF -DMERIT_RUST_TESTS=OFF
+
+      - name: Prove
+        run: ctest --preset=theory

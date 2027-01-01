@@ -17,6 +17,9 @@
     },
     "prove": {
       "command": "flock \"$(git rev-parse --path-format=absolute --git-common-dir)/build.lock\" ctest --preset=proof"
+    },
+    "prove-theory": {
+      "command": "flock \"$(git rev-parse --path-format=absolute --git-common-dir)/build.lock\" ctest --preset=theory"
     }
   }
 }

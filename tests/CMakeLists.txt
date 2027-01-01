@@ -44,6 +44,12 @@ add_test(NAME proof
   COMMAND ${with_ada_tools} ${GNATPROVE_EXECUTABLE} -P ${PROJECT_SOURCE_DIR}/merit.gpr -j${jobs} ${project_options})
 set_tests_properties(proof PROPERTIES LABELS proof)
 
+# The library does not depend on this proof, so it has a label of its own.
+add_test(NAME proof_theory
+  COMMAND ${with_ada_tools} ${GNATPROVE_EXECUTABLE} -P ${PROJECT_SOURCE_DIR}/theory/theory.gpr -j${jobs}
+          ${project_options})
+set_tests_properties(proof_theory PROPERTIES LABELS theory)
+
 # Cargo builds the crate in rust/ with the library of this build.
 option(MERIT_RUST_TESTS "Build the tests of the Rust interface. They need Cargo." ON)
 if(MERIT_RUST_TESTS)
