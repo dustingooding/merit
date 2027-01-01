@@ -2,9 +2,12 @@
 
 C programs use the solver and the checker with the header
 [`merit/merit.h`](https://github.com/dustingooding/merit/blob/main/c_api/include/merit/merit.h)
-and the static library `libmerit.a`. [problem.md](problem.md) defines the problem and the solution.
-[solver.md](solver.md) describes the solver, and [theory.md](theory.md#acceptance) shows what acceptance means. For C++
-programs, use the [C++ interface](cpp-interface.md): it finds more errors of the caller.
+and the static library `libmerit.a`. For C++ programs, use the [C++ interface](cpp-interface.md): it finds more errors
+of the caller.
+
+- [Problem](problem.md) defines the problem and the solution.
+- [Method of the solver](solver.md) describes the solver.
+- [Theory of the checker](theory.md#acceptance) shows what acceptance means.
 
 ## Add merit to a CMake project
 
@@ -18,7 +21,7 @@ FetchContent_MakeAvailable(merit)
 target_link_libraries(controller PRIVATE merit::merit)
 ```
 
-The build needs the Ada tools in [development.md](development.md#tools), also GNATprove: its installation contains
+The build needs all [Ada tools](development.md#tools). GNATprove is one of them, because its installation contains
 SPARKlib, which the contracts use. The build does not run the proof or the tests, and it does not need HDF5. The program
 does not need an Ada run-time library.
 
@@ -30,6 +33,8 @@ does not need an Ada run-time library.
 | `merit_solve` | Solves a problem |
 | `merit_memory_size` | The number of bytes that `merit_verify` needs for a problem of a given size |
 | `merit_verify` | Measures a solution and compares it with the tolerances |
+
+The functions for the memory size return 0 if a count is not in the range `0 .. MERIT_LARGEST_COUNT` (65,536).
 
 The checker accepts the solution of any solver. The result of `merit_solve` is not proven, so give each answer to
 `merit_verify`.
@@ -52,8 +57,8 @@ merit_solution solution = { .inputs = inputs, .slacks = slacks, .multipliers = m
 ```
 
 The array `multipliers` is input and output. The multipliers before the call are the start. For a warm start, keep the
-multipliers of the solution before. `merit_solve` does not read the arrays `inputs` and `slacks`. If a multiplier is not
-a valid number, the start is cold.
+multipliers of the previous solution. `merit_solve` does not read the arrays `inputs` and `slacks`. If a multiplier is
+not a valid number, the start is cold.
 
 | Result | Meaning | Arrays of the answer |
 |---|---|---|
@@ -65,8 +70,8 @@ a valid number, the start is cold.
 | `MERIT_SOLVER_TOO_LARGE` | An intermediate value is too large for the arithmetic. | The last complete point, or zeros |
 | `MERIT_SOLVER_INVALID_CALL` | A pointer, a count or the memory is not valid. | Not written |
 
-[solver.md](solver.md#use) describes the results and the value `violation`. The value of `MERIT_SOLVER_INVALID_CALL`
-is 0.
+[Method of the solver](solver.md#use) describes the results and the value `violation`. The value of
+`MERIT_SOLVER_INVALID_CALL` is 0.
 
 ## Verify
 
@@ -82,7 +87,9 @@ if (status != MERIT_ACCEPTED) {
 }
 ```
 
-The third argument is the number `c` in [theory.md](theory.md#calculation-of-the-eigenvalue-bound).
+The third argument is the number `c` of the [eigenvalue bound](theory.md#calculation-of-the-eigenvalue-bound). Give a
+number that you expect to be below the smallest eigenvalue of the Hessian, for example half of the smallest weight on
+its diagonal.
 
 | Result | Meaning | `finding` |
 |---|---|---|
@@ -102,10 +109,20 @@ The value of `MERIT_INVALID_CALL` is 0. Thus a status that is only set to zero d
   `merit_verify` needs 182,208 bytes.
 - The content of the memory has no meaning between two calls. Thus both functions can use the same memory, if it is
   large enough for both.
-- Both functions copy the problem and the solution to this memory. For a problem of this size, the copy takes
-  approximately 100,000 instructions. `merit_verify` takes approximately 1.3 million more. `merit_solve`
-  takes approximately 2 to 3 million more with one iteration, and 0.12 million for each further iteration.
+- Both functions copy the problem to this memory. `merit_verify` also copies the solution, and `merit_solve` the
+  multipliers.
 - Threads can call the functions at the same time if each thread has its own memory.
+
+## Cost
+
+This table has the approximate cost for a problem with 60 inputs, 91 forms, 90 slacks and 1,049 rows:
+
+| Part | Instructions |
+|---|---|
+| Copy of the data, in each call | 100,000 |
+| `merit_verify` | 1.3 million |
+| `merit_solve` with one iteration | 2 to 3 million |
+| Each further iteration | 0.12 million |
 
 ## Conventions
 

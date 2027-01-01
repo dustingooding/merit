@@ -1,22 +1,22 @@
 # Method of the solver
 
-`Merit.Solver` solves the QP that [problem.md](problem.md) defines. This document describes the method. The solver is
-not proven correct: `Merit.Checker` decides if a solution is accepted.
+`Merit.Solver` solves the quadratic program (QP) that [Problem](problem.md) defines. This document describes the method.
+No proof shows that the solver finds the optimum: `Merit.Checker` decides if a solution is accepted.
 
 GNATprove proves these properties of `Solve`, for any bits in the problem, the limits of the solver and the start:
 
 - It has no run-time errors.
 - It stops after at most `Max_Iterations` iterations.
 - Each number in the answer is valid.
-- Each multiplier that is not zero belongs to a limit that exists. So the checker does not return `Missing_Limit`.
+- Each multiplier that is not zero belongs to a limit that exists. Thus the checker does not return `Missing_Limit`.
 
 The method is the dual active-set method of Goldfarb and Idnani [1], in the least-distance form of Arnström, Bemporad
 and Axehill [2]. The code is not a port of an existing solver.
 
 ## Use
 
-1. Set the multipliers in `Answer` to zero for a cold start. For a warm start, keep the multipliers of the solution
-   before.
+1. Set the multipliers in `Answer` to zero for a cold start. For a warm start, keep the multipliers of the previous
+   solution.
 2. Call `Solve`.
 3. Give `Answer` to `Merit.Checker.Verify`. Use the solution only if the checker accepts it.
 
@@ -25,21 +25,21 @@ The [C interface](c-interface.md#solve), the [C++ interface](cpp-interface.md) a
 
 | Status | Meaning | Content of `Answer` |
 |---|---|---|
-| `Solved` | No limit outside the working set is violated by more than `Violation`. The others can have rounding errors. | The solution |
+| `Solved` | The solver found no limit outside the working set with a violation above `Violation`. The limits in the working set can have rounding errors. | The solution |
 | `Iteration_Limit` | The solver stopped after `Max_Iterations`. | The last complete point |
 | `Infeasible` | The limits contradict each other. | The last complete point |
 | `Not_Convex` | The Hessian is not positive definite, or the slack weight is not more than zero. | Zeros |
-| `Invalid_Data` | A number or an index in the problem or in the limits of the solver is not valid. | Zeros |
+| `Invalid_Data` | A number or an index in the problem or in the limits of the solver is not valid, or `Violation` is negative. | Zeros |
 | `Too_Large` | An intermediate value is above `2^100`. | The last complete point, or zeros |
 
-`Solved` and `Infeasible` are the result of floating-point arithmetic. They are not proven.
+`Solved` and `Infeasible` are results of floating-point arithmetic. They are not proven.
 
 A complete point and its multipliers belong together: they meet the optimality condition, except for rounding errors.
 Only the limits can be violated. Thus the largest move that the checker measures shows how much a point at the iteration
 limit violates the limits. The first complete point is the optimum without limits, with zero multipliers.
 
-The multipliers are the only state between two calls. Each start gives a solution or stops at the iteration limit. If
-a number in `Answer` is not valid, the start is cold.
+The multipliers are the only state between two calls. The start changes the number of iterations. It does not change the
+optimum, because a strictly convex problem has only one. If a number in `Answer` is not valid, the start is cold.
 
 `Violation` is in the units of the limits. The recommended value is 1e-7, if the checker uses a tolerance of 1e-5 for
 the largest move.
@@ -67,6 +67,9 @@ A row with zero length does not depend on the variables. If its limits permit th
 Otherwise the problem is infeasible. The solver uses zero for a length below `2^-50`, and for a length below 1e-12
 relative to the parts of the row.
 
+The problem is also infeasible if a lower limit is above its upper limit. Both tests permit a difference of `Violation`.
+The solver does them before the first iteration.
+
 ## Working set
 
 The working set contains the limits that the solver holds as equations. `M` has the directions `m_i` of these limits
@@ -80,7 +83,7 @@ The solver keeps the factorization `M M' = L D L'`, where `L` has ones on its di
   distance of the new direction from the space of the other directions.
 - **Remove a limit:** the rows of `L` after it move up by one row. An update of rank one corrects them.
 - **Dependent limit:** if the pivot is at most 1e-10, the new direction depends on the others. Only the last limit of
-  the working set can be dependent. The solver then stores the pivot as zero.
+  the working set can be dependent. The solver does not use its pivot.
 
 The limits `s_k >= 0` are orthogonal to each other. If they are the first limits of the working set, their part of `L`
 is the identity matrix, and the solver does not calculate it.
@@ -88,7 +91,7 @@ is the identity matrix, and the solver does not calculate it.
 ## Start
 
 1. Each multiplier that is not zero puts its limit into the working set, if the limit exists. The sign selects the
-   lower or the upper limit. The size is the first value of `λ`.
+   lower or the upper limit. The multiplier is the first value of `λ` for this limit.
 2. A limit `s_k >= 0` also starts in the working set if no starting row uses the slack `k`. Its multiplier is `-W`.
 3. The solver ignores a starting limit that depends on the limits before it.
 
@@ -96,8 +99,8 @@ With zero multipliers, the working set contains all limits `s_k >= 0`. This is t
 
 ## Iterations
 
-Each iteration adds one limit to the working set or removes one. A multiplier has the correct sign if it is not
-negative at an upper limit and not positive at a lower limit.
+Each iteration adds a limit to the working set, removes one, or ends the calculation. A multiplier has the correct sign
+if it is not negative at an upper limit and not positive at a lower limit.
 
 If no limit is dependent:
 
@@ -121,7 +124,7 @@ If the last limit is dependent, then `m = M' c` for the other limits:
 
 - Each stored value is in the range `-2^100 .. 2^100`. The solver tests each result before it stores it. If a
   result is out of range, the status is `Too_Large`.
-- Each divisor is above a constant limit.
+- GNATprove proves that no division has a divisor of zero, and that no result overflows.
 - Each loop has a largest number of steps that is known before it starts.
 
 ## References
