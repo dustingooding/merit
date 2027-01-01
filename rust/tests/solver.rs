@@ -135,7 +135,8 @@ fn stops_at_the_iteration_limit_with_a_point_for_the_checker() {
     let mut answer = arrays.answer();
 
     let limits = SolverLimits { max_iterations: 1, ..LIMITS };
-    assert_eq!(solver().solve(&example.problem(), &mut answer, &limits), Err(SolverFailure::IterationLimit));
+    let result = solver().solve(&example.problem(), &mut answer, &limits);
+    assert_eq!(result, Err(SolverFailure::IterationLimit { iterations: 1 }));
 
     let mut checker = Checker::new(SIZES).unwrap();
     let result = checker.verify(&example.problem(), &answer.as_solution(), &example.tolerances);

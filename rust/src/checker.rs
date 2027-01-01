@@ -52,7 +52,7 @@ pub enum Rejection {
         /// The name of the field in [`Problem`] or [`Solution`].
         field: &'static str,
     },
-    /// The library returned a status that this crate does not know. The library and the crate have different versions.
+    /// The library returned a status that this crate does not expect. The library and the crate have different versions.
     UnknownStatus(i32),
 }
 
@@ -74,7 +74,7 @@ impl fmt::Display for Rejection {
             Self::WrongSize { field } => {
                 write!(formatter, "the size of `{field}` does not agree with the sizes of the checker")
             }
-            Self::UnknownStatus(status) => write!(formatter, "the library returned the unknown status {status}"),
+            Self::UnknownStatus(status) => write!(formatter, "the library returned the unexpected status {status}"),
         }
     }
 }

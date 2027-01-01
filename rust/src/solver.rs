@@ -26,7 +26,10 @@ pub struct Solved {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SolverFailure {
     /// The solver stopped after [`SolverLimits::max_iterations`]. The answer is the last complete point.
-    IterationLimit,
+    IterationLimit {
+        /// The number of iterations.
+        iterations: u32,
+    },
     /// The limits contradict each other. The answer is the last complete point.
     Infeasible {
         /// The number of iterations.
@@ -46,14 +49,16 @@ pub enum SolverFailure {
         /// The name of the field in [`Problem`] or [`Answer`].
         field: &'static str,
     },
-    /// The library returned a status that this crate does not know. The library and the crate have different versions.
+    /// The library returned a status that this crate does not expect. The library and the crate have different versions.
     UnknownStatus(i32),
 }
 
 impl fmt::Display for SolverFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::IterationLimit => formatter.write_str("the solver stopped at the iteration limit"),
+            Self::IterationLimit { iterations } => {
+                write!(formatter, "the solver stopped at the iteration limit (after {iterations} iterations)")
+            }
             Self::Infeasible { iterations } => {
                 write!(formatter, "the limits contradict each other (found after {iterations} iterations)")
             }
@@ -70,7 +75,7 @@ impl fmt::Display for SolverFailure {
             Self::WrongSize { field } => {
                 write!(formatter, "the size of `{field}` does not agree with the sizes of the solver")
             }
-            Self::UnknownStatus(status) => write!(formatter, "the library returned the unknown status {status}"),
+            Self::UnknownStatus(status) => write!(formatter, "the library returned the unexpected status {status}"),
         }
     }
 }
@@ -144,12 +149,13 @@ impl Solver {
         let iterations = c_iterations.unsigned_abs(); // never negative
         match status {
             ffi::SOLVER_SOLVED => Ok(Solved { iterations }),
-            ffi::SOLVER_ITERATION_LIMIT => Err(SolverFailure::IterationLimit),
+            ffi::SOLVER_ITERATION_LIMIT => Err(SolverFailure::IterationLimit { iterations }),
             ffi::SOLVER_INFEASIBLE => Err(SolverFailure::Infeasible { iterations }),
             ffi::SOLVER_NOT_CONVEX => Err(SolverFailure::NotConvex),
             ffi::SOLVER_INVALID_DATA => Err(SolverFailure::InvalidData),
             ffi::SOLVER_TOO_LARGE => Err(SolverFailure::TooLarge { iterations }),
-            // This includes the invalid call: the pointers, the counts and the memory are valid.
+            // This includes the invalid call: the pointers, the counts and the memory are valid, thus a library of the
+            // same version does not return it.
             unknown => Err(SolverFailure::UnknownStatus(unknown)),
         }
     }
