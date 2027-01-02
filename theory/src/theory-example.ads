@@ -8,4 +8,9 @@ package Theory.Example with SPARK_Mode, Ghost is
    procedure Lemma_Preconditions_Can_Hold
    with Global => null;
 
+   --  A Hessian of two inputs with an entry outside the diagonal, a matrix L that is not its exact factor, and a slack.
+   --  The deviation is 0.1, so theorem 3 gives the curvature 0.9 - 2 * 0.1 = 0.7.
+   procedure Lemma_Curvature_Can_Hold
+   with Global => null;
+
 end Theory.Example;
