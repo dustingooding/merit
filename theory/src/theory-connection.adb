@@ -447,6 +447,39 @@ package body Theory.Connection with SPARK_Mode is
       end if;
    end Lemma_Multiplier_Of_Variable;
 
+   procedure Lemma_Next_Term (M : Real_Matrix; X : Real_Vector; Column, Count : Positive)
+   with
+     Global => null,
+     Pre    =>
+       Is_Based (M)
+       and then Is_Based (X)
+       and then Column <= M'Last (2)
+       and then Count <= M'Last (1)
+       and then Count <= X'Last,
+     Post   => Column_Dot (M, Column, X, Count) = Column_Dot (M, Column, X, Count - 1) + M (Count, Column) * X (Count);
+
+   procedure Lemma_Next_Term (M : Real_Matrix; X : Real_Vector; Column, Count : Positive) is null;
+
+   --  The effect of one more row on a variable. This is a lemma of its own, because the provers need many steps to find
+   --  the entries of the matrix and the multipliers together with the forces.
+   procedure Lemma_Next_Limit (Given : Problem; Answer : Solution; Variable, Row : Positive)
+   with
+     Global => null,
+     Pre    =>
+       Exact.Is_Consistent (Given, Answer) and then Variable <= Variable_Count (Given) and then Row <= Given.Row_Count,
+     Post   =>
+       Column_Dot (Limits_Matrix (Given), Variable, Multipliers (Given, Answer), Variable_Count (Given) + Row)
+       = Column_Dot (Limits_Matrix (Given), Variable, Multipliers (Given, Answer), Variable_Count (Given) + Row - 1)
+         + Row_Entry (Given, Row, Variable) * Real (Answer.Row_Multipliers (Row));
+
+   procedure Lemma_Next_Limit (Given : Problem; Answer : Solution; Variable, Row : Positive) is
+      Limit : constant Positive := Variable_Count (Given) + Row;
+   begin
+      Lemma_Next_Term (Limits_Matrix (Given), Multipliers (Given, Answer), Variable, Limit);
+      pragma Assert (Limits_Matrix (Given) (Limit, Variable) = Row_Entry (Given, Row, Variable));
+      pragma Assert (Multipliers (Given, Answer) (Limit) = Real (Answer.Row_Multipliers (Row)));
+   end Lemma_Next_Limit;
+
    procedure Lemma_Forces_On_Input (Given : Problem; Answer : Solution; Input : Positive; Count : Natural)
    with
      Global             => null,
@@ -466,6 +499,7 @@ package body Theory.Connection with SPARK_Mode is
          Lemma_Form_Forces_Of_No_Row (Given, Answer, Input, Given.Form_Count);
       else
          Lemma_Forces_On_Input (Given, Answer, Input, Count - 1);
+         Lemma_Next_Limit (Given, Answer, Input, Count);
          Lemma_Next_Row (Given, Answer, Count, Input, Given.Form_Count);
          Lemma_Forces_Of_Row (Given, Answer, Count, Input);
       end if;
@@ -491,6 +525,7 @@ package body Theory.Connection with SPARK_Mode is
          Lemma_Multiplier_Of_Variable (Given, Answer, Given.Input_Count + Slack, Variable_Count (Given));
       else
          Lemma_Forces_On_Slack (Given, Answer, Slack, Count - 1);
+         Lemma_Next_Limit (Given, Answer, Given.Input_Count + Slack, Count);
       end if;
    end Lemma_Forces_On_Slack;
 
